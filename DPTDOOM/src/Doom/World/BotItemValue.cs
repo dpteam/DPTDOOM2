@@ -69,12 +69,12 @@ namespace DPTDOOM
 
             var index = (int)thing.State.Sprite;
 
-            if (index < 0 || index >= DoomInfo.SpriteNames.Length)
+            if (index < 0 || index >= SpriteTable.Count)
             {
                 return Kind.Nothing;
             }
 
-            var name = DoomInfo.SpriteNames[index].ToString();
+            var name = SpriteTable.NameOf(index);
 
             if (name == null || name.Length < 3)
             {

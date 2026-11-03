@@ -58,6 +58,15 @@ namespace DPTDOOM
             // in the middle of it is noise.
             LoadReport.Clear();
 
+            // Sprite names before anything can name one.
+            //
+            // The scripts phase below converts DECORATE, and a frame names a sprite; a name the
+            // table does not know used to be dropped with "no such sprite" - 683 frames of
+            // ademo1.wad, whose pictures are in the file. The table therefore has to hold this
+            // WAD's names before the first conversion, not when the pictures are read later.
+            SpriteTable.ResetToStock();
+            SpriteTable.RegisterWad(wad);
+
             // The actor table as text, before anything else touches it.
             //
             // The order here is the whole design, and getting it backwards is silent:

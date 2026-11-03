@@ -79,6 +79,15 @@ try {
     Assert-True ([int]$decorateProblems.Groups[1].Value -lt 6000) `
         ("the DECORATE report is bounded: " + $decorateProblems.Groups[1].Value + " problems")
 
+    # DOOM ACE ships its own sprites - FDTH, DISR, STUF and a hundred more. Their names were not in
+    # the engine's fixed table, so every frame that used one was dropped while the pictures sat in
+    # the WAD unread. The loader's patch count is the cheapest proof that they are read now: the
+    # stock IWAD alone loads 1381.
+    $spriteCount = [regex]::Match($text, 'sprites: OK \((\d+) sprites')
+    Assert-True $spriteCount.Success "the sprite loader reported a count"
+    Assert-True ([int]$spriteCount.Groups[1].Value -gt 1600) `
+        ("the WAD's own sprites were read: " + $spriteCount.Groups[1].Value)
+
     Write-Host "ADEMO test passed."
 }
 catch {

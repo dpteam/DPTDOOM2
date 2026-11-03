@@ -3083,6 +3083,14 @@ namespace DPTDOOM.Video
 
             var spriteDef = sprites[thing.Sprite];
             var frameNumber = thing.Frame & 0x7F;
+
+            // TNT1 is a real sprite name with no picture, and a save can name a sprite this load
+            // does not have; both mean "draw nothing", not "index past the end of the frame list".
+            if (frameNumber >= spriteDef.Frames.Length)
+            {
+                return;
+            }
+
             var spriteFrame = spriteDef.Frames[frameNumber];
 
             Patch lump;
@@ -3380,7 +3388,17 @@ namespace DPTDOOM.Video
             // Decide which patch to use.
             var spriteDef = sprites[psp.State.Sprite];
 
-            var spriteFrame = spriteDef.Frames[psp.State.Frame & 0x7fff];
+            var playerFrame = psp.State.Frame & 0x7fff;
+
+            // A weapon state whose sprite has no picture draws nothing rather than throwing; the
+            // same reasoning as for world sprites, and it keeps a mod's incomplete weapon from
+            // taking the frame down with it.
+            if (playerFrame >= spriteDef.Frames.Length)
+            {
+                return;
+            }
+
+            var spriteFrame = spriteDef.Frames[playerFrame];
 
             var lump = spriteFrame.Patches[0];
             var flip = spriteFrame.Flip[0];

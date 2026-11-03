@@ -498,30 +498,20 @@ namespace DPTDOOM.Scripting
         {
             sprite = Sprite.TROO;
 
-            if (string.IsNullOrEmpty(name) || name.Length != 4)
+            // The table, not the enum: the stock names are the same list in the same order, but
+            // the table also holds the names this WAD brought, which is how a mod's own monster
+            // keeps its frames instead of being reported as a typo.
+            int index;
+
+            if (!SpriteTable.TryGetIndex(name, out index))
             {
                 return false;
             }
 
-            var names = DoomInfo.SpriteNames;
-
-            for (var i = 0; i < names.Length; i++)
-            {
-                if (!string.Equals(names[i].ToString(), name, StringComparison.OrdinalIgnoreCase))
-                {
-                    continue;
-                }
-
-                if (i >= Enum.GetValues(typeof(Sprite)).Length)
-                {
-                    return false;
-                }
-
-                sprite = (Sprite)i;
-                return true;
-            }
-
-            return false;
+            // A value past Sprite.Count is legal - an enum is an integer - and it is exactly the
+            // representation a mod sprite needs.
+            sprite = (Sprite)index;
+            return true;
         }
 
         /// <summary>

@@ -25,21 +25,29 @@ namespace DPTDOOM
     {
         private SpriteDef[] spriteDefs;
 
+        /// <summary>What an index outside the table draws: nothing.</summary>
+        private static readonly SpriteDef Missing = new SpriteDef(new SpriteFrame[0]);
+
         public SpriteLookup(Wad wad)
         {
             try
             {
                 ConsoleUi.Begin("sprites");
 
+                // Names first, pictures second. The table is normally filled by the load, before
+                // the scripts phase converts any DECORATE; registering here as well means a lookup
+                // built on its own still knows the WAD's own names.
+                SpriteTable.RegisterWad(wad);
+
                 var temp = new Dictionary<string, List<SpriteInfo>>();
-                for (var i = 0; i < (int)Sprite.Count; i++)
+                for (var i = 0; i < SpriteTable.Count; i++)
                 {
-                    temp.TryAdd(DoomInfo.SpriteNames[i], new List<SpriteInfo>());
+                    temp.TryAdd(SpriteTable.NameOf(i), new List<SpriteInfo>());
                 }
 
                 var cache = new Dictionary<int, Patch>();
 
-                foreach (var lump in EnumerateSprites(wad))
+                foreach (var lump in SpriteTable.EnumerateSprites(wad))
                 {
                     var name = wad.LumpInfos[lump].Name.Substring(0, 4);
 
@@ -60,10 +68,10 @@ namespace DPTDOOM
                 // is the point of loading a mod.
                 var replaced = AddPk3Sprites(wad, temp);
 
-                spriteDefs = new SpriteDef[(int)Sprite.Count];
+                spriteDefs = new SpriteDef[SpriteTable.Count];
                 for (var i = 0; i < spriteDefs.Length; i++)
                 {
-                    var list = temp[DoomInfo.SpriteNames[i]];
+                    var list = temp[SpriteTable.NameOf(i)];
 
                     var frames = new SpriteFrame[list.Count];
                     for (var j = 0; j < frames.Length; j++)
@@ -86,13 +94,13 @@ namespace DPTDOOM
                                 // out by giving it the previous frame's view.
                                 LoadReport.Add(
                                     "empty sprite frame",
-                                    DoomInfo.SpriteNames[i] + " frame " + j,
+                                    SpriteTable.NameOf(i) + " frame " + j,
                                     "uses the previous frame");
 
                                 if (j == 0)
                                 {
                                     throw new Exception(
-                                        "Sprite " + DoomInfo.SpriteNames[i] +
+                                        "Sprite " + SpriteTable.NameOf(i) +
                                         " has no frames at all.");
                                 }
 
@@ -102,7 +110,7 @@ namespace DPTDOOM
 
                             LoadReport.Add(
                                 "incomplete sprite rotation",
-                                DoomInfo.SpriteNames[i] + " frame " + j +
+                                SpriteTable.NameOf(i) + " frame " + j +
                                 " (" + missing.Count + " of 8)",
                                 "the front view is used for the missing angles");
                         }
@@ -258,38 +266,6 @@ namespace DPTDOOM
             return replaced;
         }
 
-        private static IEnumerable<int> EnumerateSprites(Wad wad)
-        {
-            var spriteSection = false;
-
-            for (var lump = wad.LumpInfos.Count - 1; lump >= 0; lump--)
-            {
-                var name = wad.LumpInfos[lump].Name;
-
-                if (name.StartsWith("S"))
-                {
-                    if (name.EndsWith("_END"))
-                    {
-                        spriteSection = true;
-                        continue;
-                    }
-                    else if (name.EndsWith("_START"))
-                    {
-                        spriteSection = false;
-                        continue;
-                    }
-                }
-
-                if (spriteSection)
-                {
-                    if (wad.LumpInfos[lump].Size > 0)
-                    {
-                        yield return lump;
-                    }
-                }
-            }
-        }
-
         private static Patch CachedRead(int lump, Wad wad, Dictionary<int, Patch> cache)
         {
             if (!cache.ContainsKey(lump))
@@ -305,7 +281,18 @@ namespace DPTDOOM
         {
             get
             {
-                return spriteDefs[(int)sprite];
+                var index = (int)sprite;
+
+                // A save made with a mod and loaded without it refers to sprites this run does
+                // not have. Drawing nothing is the honest outcome; indexing past the end would
+                // turn a missing WAD into a crash inside the renderer, which is the last place
+                // anyone would look for it.
+                if (index < 0 || index >= spriteDefs.Length)
+                {
+                    return Missing;
+                }
+
+                return spriteDefs[index];
             }
         }
 

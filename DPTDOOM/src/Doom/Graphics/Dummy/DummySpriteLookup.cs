@@ -24,17 +24,25 @@ namespace DPTDOOM
     {
         private SpriteDef[] spriteDefs;
 
+        /// <summary>What an index outside the table draws: nothing.</summary>
+        private static readonly SpriteDef Missing = new SpriteDef(new SpriteFrame[0]);
+
         public DummySpriteLookup(Wad wad)
         {
+            // Same rule as the real lookup: the table has to know the WAD's names before
+            // anything is sized from it, and a lookup built on its own - a unit test does
+            // this - should still see them.
+            SpriteTable.RegisterWad(wad);
+
             var temp = new Dictionary<string, List<SpriteInfo>>();
-            for (var i = 0; i < (int)Sprite.Count; i++)
+            for (var i = 0; i < SpriteTable.Count; i++)
             {
-                temp.Add(DoomInfo.SpriteNames[i], new List<SpriteInfo>());
+                temp.Add(SpriteTable.NameOf(i), new List<SpriteInfo>());
             }
 
             var cache = new Dictionary<int, Patch>();
 
-            foreach (var lump in EnumerateSprites(wad))
+            foreach (var lump in SpriteTable.EnumerateSprites(wad))
             {
                 var name = wad.LumpInfos[lump].Name.Substring(0, 4);
 
@@ -107,10 +115,10 @@ namespace DPTDOOM
                 }
             }
 
-            spriteDefs = new SpriteDef[(int)Sprite.Count];
+            spriteDefs = new SpriteDef[SpriteTable.Count];
             for (var i = 0; i < spriteDefs.Length; i++)
             {
-                var list = temp[DoomInfo.SpriteNames[i]];
+                var list = temp[SpriteTable.NameOf(i)];
 
                 var frames = new SpriteFrame[list.Count];
                 for (var j = 0; j < frames.Length; j++)
@@ -125,43 +133,18 @@ namespace DPTDOOM
             }
         }
 
-        private static IEnumerable<int> EnumerateSprites(Wad wad)
-        {
-            var spriteSection = false;
-
-            for (var lump = wad.LumpInfos.Count - 1; lump >= 0; lump--)
-            {
-                var name = wad.LumpInfos[lump].Name;
-
-                if (name.StartsWith("S"))
-                {
-                    if (name.EndsWith("_END"))
-                    {
-                        spriteSection = true;
-                        continue;
-                    }
-                    else if (name.EndsWith("_START"))
-                    {
-                        spriteSection = false;
-                        continue;
-                    }
-                }
-
-                if (spriteSection)
-                {
-                    if (wad.LumpInfos[lump].Size > 0)
-                    {
-                        yield return lump;
-                    }
-                }
-            }
-        }
-
         public SpriteDef this[Sprite sprite]
         {
             get
             {
-                return spriteDefs[(int)sprite];
+                var index = (int)sprite;
+
+                if (index < 0 || index >= spriteDefs.Length)
+                {
+                    return Missing;
+                }
+
+                return spriteDefs[index];
             }
         }
 
