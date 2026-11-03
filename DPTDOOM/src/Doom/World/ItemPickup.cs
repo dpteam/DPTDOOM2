@@ -16,6 +16,7 @@
 
 
 using System;
+using System.Collections.Generic;
 
 namespace DPTDOOM
 {
@@ -145,6 +146,14 @@ namespace DPTDOOM
 
 
         private static readonly int bonusAdd = 6;
+
+        /// <summary>
+        /// Sprites whose pickup rule this engine does not know, so the notice is printed once.
+        ///
+        /// A mod's item is touched every tic the player stands on it, and one line per touch would
+        /// bury everything else in the log.
+        /// </summary>
+        private static readonly HashSet<int> unknownPickups = new HashSet<int>();
 
         /// <summary>
         /// Give the weapon to the player.
@@ -784,7 +793,21 @@ namespace DPTDOOM
                     break;
 
                 default:
-                    throw new Exception("Unknown gettable thing!");
+                    // A mod's own pickup. The engine identifies an item by the sprite it uses, and
+                    // a sprite with no rule is not an error - it is an item this engine cannot
+                    // describe. Leaving it in the world is honest; removing it would give nothing
+                    // and look like a bug, and throwing from inside the movement code would take
+                    // the whole game down over a health potion.
+                    //
+                    // Said once per sprite: touching an item is tested every tic the player stands
+                    // on it, so a line per touch would flood the log with one item.
+                    if (unknownPickups.Add((int)special.Sprite))
+                    {
+                        ConsoleUi.Detail("pickup sprite " + SpriteTable.NameOf((int)special.Sprite) +
+                                         " has no rule in this engine; that item stays where it is");
+                    }
+
+                    return;
             }
 
             if ((special.Flags & MobjFlags.CountItem) != 0)

@@ -189,6 +189,78 @@ namespace DPTDOOMTest.UnitTests
             }
         }
 
+        // ------------------------------------------------------------ a mod item
+
+        /// <summary>
+        /// An item whose sprite this engine has no pickup rule for is left in the world, and
+        /// touching it is not an exception.
+        ///
+        /// The engine identifies an item by the sprite it draws, and its switch over those sprites
+        /// ended in <c>throw new Exception("Unknown gettable thing!")</c> - unreachable while only
+        /// stock sprites existed, and reachable now that a mod brings its own. A thrown exception
+        /// here is thrown from the movement code, once per touching player, which is the worst
+        /// place in the engine for one.
+        /// </summary>
+        [TestMethod]
+        public void AnItemWithAModsOwnSpriteIsLeftWhereItIsInsteadOfThrowing()
+        {
+            using (var content = GameContent.CreateDummy(WadPath.Doom2))
+            {
+                var world = BuildMap01(content);
+
+                // A sprite number no stock item has: exactly what a mod's own artifact looks like.
+                var modSprite = (Sprite)SpriteTable.Register("STUF");
+
+                var player = world.ConsolePlayer;
+
+                var item = world.ThingAllocation.SpawnMobj(
+                    player.Mobj.X, player.Mobj.Y, player.Mobj.Z, MobjType.Barrel);
+
+                Assert.IsNotNull(item, "the item was placed");
+
+                item.Sprite = modSprite;
+                item.Flags |= MobjFlags.Special | MobjFlags.CountItem;
+
+                var pickup = new ItemPickup(world);
+
+                // The point: no exception. Before the guard this threw, and the game was over.
+                pickup.TouchSpecialThing(item, player.Mobj);
+
+                Assert.AreEqual(0, player.ItemCount,
+                    "the count was not incremented, so the item was left rather than eaten");
+
+                // And it is still in the world, still drawable - the player can see what happened.
+                Assert.AreNotSame(null, item.State, "the item still has its state");
+            }
+        }
+
+        private static World BuildMap01(GameContent content)
+        {
+            var options = new GameOptions();
+            options.GameVersion = content.Wad.GameVersion;
+            options.GameMode = content.Wad.GameMode;
+            options.MissionPack = content.Wad.MissionPack;
+            options.Skill = GameSkill.Medium;
+            options.Episode = 1;
+            options.Map = 1;
+            options.Players[0].InGame = true;
+
+            var game = new DoomGame(content, options);
+            game.DeferedInitNew();
+
+            // TicCmd is a class, so an array of them starts full of nulls.
+            var cmds = new TicCmd[Player.MaxPlayerCount];
+
+            for (var i = 0; i < cmds.Length; i++)
+            {
+                cmds[i] = new TicCmd();
+            }
+
+            game.Update(cmds);
+
+            return game.World;
+        }
+
         // ------------------------------------------------------------ a two-lump WAD
 
         /// <summary>
