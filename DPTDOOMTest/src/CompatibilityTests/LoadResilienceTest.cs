@@ -267,7 +267,52 @@ namespace DPTDOOMTest.CompatibilityTests
         /// Builds a tiny WAD with one valid patch and a deliberately hostile TEXTURE1 directory.
         /// No external mod is needed, so this tests the same failure modes on every machine.
         /// </summary>
-        private static string BuildMalformedTextureWad()
+        // ------------------------------------------------------------ malformed patches
+
+/// <summary>
+/// A picture whose header is impossible draws nothing, and says so once.
+///
+/// The size in a patch is a signed 16-bit number in a file that is edited by hand and by tools of
+/// every vintage. Trusting it meant `new Column[-2]` - an exception thrown from inside the loader,
+/// where nothing expects one, and which loses the whole WAD rather than one picture. ademo1.wad has
+/// exactly this shape among its exploit lumps.
+/// </summary>
+[TestMethod]
+public void APatchThatLiesAboutItsSizeDrawsNothingInsteadOfThrowing()
+{
+    LoadReport.Clear();
+
+    var zero = Patch.FromData("ZERO", new byte[8]);
+    Assert.AreEqual(0, zero.Width, "a zero-sized picture draws nothing");
+
+    var negative = new byte[12];
+    WriteInt16(negative, 0, -2);
+    WriteInt16(negative, 2, 4);
+    Assert.AreEqual(0, Patch.FromData("NEG", negative).Width, "a negative width is refused");
+
+    Assert.AreEqual(0, Patch.FromData("TINY", new byte[3]).Width,
+        "a lump shorter than its own header is refused");
+
+    // Two columns declared, and the column offsets point far past the end of the lump: the picture
+    // is kept, but the columns that cannot be read are empty.
+    var outside = new byte[16];
+    WriteInt16(outside, 0, 2);
+    WriteInt16(outside, 2, 2);
+    WriteInt32(outside, 8, 9000);
+    WriteInt32(outside, 12, 9000);
+
+    var holed = Patch.FromData("HOLED", outside);
+
+    Assert.AreEqual(2, holed.Width, "the readable part of the header is still used");
+    Assert.AreEqual(0, holed.Columns[0].Length, "and the unreadable column is empty");
+
+    var text = LoadReport.Describe();
+
+    StringAssert.Contains(text, "bad patch", text);
+    StringAssert.Contains(text, "NEG", text);
+}
+
+private static string BuildMalformedTextureWad()
         {
             var pnames = new byte[12];
             WriteInt32(pnames, 0, 1);
