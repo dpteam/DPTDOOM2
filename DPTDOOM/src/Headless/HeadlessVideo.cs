@@ -107,6 +107,22 @@ namespace DPTDOOM.Headless
             set => renderer.Grade = value;
         }
 
+        /// <summary>
+        /// Puts the camera where a path says, for the frames that follow.
+        ///
+        /// There is no "clear" counterpart: the sequence decides the camera every frame it draws,
+        /// and a take with no path never calls this, so the flag cannot be left on by accident.
+        /// </summary>
+        public void SetFreeCamera(Fixed x, Fixed y, Fixed z, Angle angle, Fixed pitch)
+        {
+            renderer.FreeCamera = true;
+            renderer.CameraX = x;
+            renderer.CameraY = y;
+            renderer.CameraZ = z;
+            renderer.CameraAngle = angle;
+            renderer.CameraPitch = pitch;
+        }
+
         /// <summary>Writes the last frame as a PNG, with the key colour where nothing was drawn.</summary>
         public void SavePng(string path, Renderer.Layer layer, byte keyRed, byte keyGreen, byte keyBlue)
         {

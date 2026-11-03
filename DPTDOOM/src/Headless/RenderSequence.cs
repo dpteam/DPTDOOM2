@@ -76,6 +76,8 @@ namespace DPTDOOM.Headless
 
             var doom = new Doom(args, config, content, video, null, null, null, null);
 
+            var camera = LoadCamera(args);
+
             var limit = args.tics.Present ? args.tics.Value : 0;
             var skip = args.renderskip.Present ? Math.Max(0, args.renderskip.Value) : 0;
 
@@ -114,6 +116,23 @@ namespace DPTDOOM.Headless
                     break;
                 }
 
+                // The camera is sampled **after** the tic has run and before the frame is drawn,
+                // and at a fractional tic: a pan at two frames per tic would step visibly if the
+                // position only changed once per tic. This is the whole reading of the path in the
+                // engine - one call, writing the renderer's view, and no effect on the world.
+                if (camera != null)
+                {
+                    Fixed cameraX, cameraY, cameraZ, cameraPitch;
+                    Angle cameraAngle;
+
+                    if (camera.Sample(simulated + step.Fraction.ToDouble(),
+                                      out cameraX, out cameraY, out cameraZ,
+                                      out cameraAngle, out cameraPitch))
+                    {
+                        video.SetFreeCamera(cameraX, cameraY, cameraZ, cameraAngle, cameraPitch);
+                    }
+                }
+
                 video.Render(doom, step.Fraction);
 
                 var path = Path.Combine(directory,
@@ -144,7 +163,7 @@ namespace DPTDOOM.Headless
                 frame++;
             }
 
-            WriteManifest(directory, video, fpsScale, recorded, layer, args, grade);
+            WriteManifest(directory, video, fpsScale, recorded, layer, args, grade, camera);
 
             // The world hash, in the same form a headless run prints it. A take is footage, and
             // footage that cannot be shown to be the same run cannot be re-shot after an edit:
@@ -173,7 +192,7 @@ namespace DPTDOOM.Headless
         /// </summary>
         private static void WriteManifest(string directory, HeadlessVideo video, int fpsScale,
                                           int frames, Renderer.Layer layer, CommandLineArgs args,
-                                          PaletteGrade grade)
+                                          PaletteGrade grade, CameraPath camera)
         {
             var text = new StringBuilder();
 
@@ -200,6 +219,14 @@ namespace DPTDOOM.Headless
                 text.AppendLine("yaw = " + args.yaw.Value);
             }
 
+            if (camera != null)
+            {
+                // Not just the file name: a take has to record what the camera actually did, or a
+                // later edit cannot tell two versions of the same path apart.
+                text.AppendLine("camera = " + camera.Name);
+                text.AppendLine("camera_keys = " + camera.Count);
+            }
+
             if (grade != null && !grade.IsIdentity)
             {
                 text.AppendLine("grade = saturation " +
@@ -215,6 +242,39 @@ namespace DPTDOOM.Headless
             }
 
             File.WriteAllText(Path.Combine(directory, "render.txt"), text.ToString());
+        }
+
+        /// <summary>
+        /// Reads the camera path and says what it found, or null when no path was given.
+        ///
+        /// A broken key is a warning, not a failure: a path with one bad line still flies the shot
+        /// the director asked for, and refusing the whole file would trade a usable take for one
+        /// error message.
+        /// </summary>
+        private static CameraPath LoadCamera(CommandLineArgs args)
+        {
+            if (!args.camerapath.Present)
+            {
+                return null;
+            }
+
+            var camera = CameraPath.Load(args.camerapath.Value);
+
+            foreach (var problem in camera.Problems)
+            {
+                Console.WriteLine("Camera: " + problem);
+            }
+
+            if (camera.Count == 0)
+            {
+                Console.WriteLine("Camera: no usable keys in '" + args.camerapath.Value +
+                                  "'; the camera stays on the player.");
+                return null;
+            }
+
+            Console.WriteLine("Camera: " + camera.Count + " key(s) from " + args.camerapath.Value);
+
+            return camera;
         }
 
         /// <summary>

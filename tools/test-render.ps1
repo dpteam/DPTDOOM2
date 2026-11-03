@@ -60,7 +60,7 @@ function Read-Manifest([string]$dir) {
     $values = @{}
 
     foreach ($line in Get-Content $path) {
-        if ($line -match '^\s*([a-z]+)\s*=\s*(.*)$') {
+        if ($line -match '^\s*([a-z_]+)\s*=\s*(.*)$') {
             $values[$matches[1]] = $matches[2].Trim()
         }
     }
@@ -85,6 +85,39 @@ function Read-PngHeader([string]$path) {
     $height = ([int]$bytes[20] -shl 24) + ([int]$bytes[21] -shl 16) + ([int]$bytes[22] -shl 8) + [int]$bytes[23]
 
     return @{ Width = $width; Height = $height; ColourType = $bytes[25] }
+}
+
+# Mean brightness difference between two frames, sampled every eighth pixel.
+#
+# Byte length is a poor test here: two different pictures can be the same size, and the same
+# picture with a different palette can be too. Comparing sampled pixels says what the question
+# actually is - does the camera look somewhere else - without needing a decoder in the engine.
+function Frame-Difference([string]$first, [string]$second) {
+    Add-Type -AssemblyName System.Drawing
+
+    $one = New-Object System.Drawing.Bitmap($first)
+    $two = New-Object System.Drawing.Bitmap($second)
+
+    try {
+        $sum = 0.0
+        $count = 0
+
+        for ($y = 0; $y -lt $one.Height; $y += 8) {
+            for ($x = 0; $x -lt $one.Width; $x += 8) {
+                $p = $one.GetPixel($x, $y)
+                $q = $two.GetPixel($x, $y)
+
+                $sum += [math]::Abs((($p.R + $p.G + $p.B) - ($q.R + $q.G + $q.B)) / 3.0)
+                $count++
+            }
+        }
+
+        return $sum / $count
+    }
+    finally {
+        $one.Dispose()
+        $two.Dispose()
+    }
 }
 
 try {
@@ -172,6 +205,69 @@ try {
     Assert-True $noirState.Success "and so did the graded run"
     Assert-True ($plainState.Groups[1].Value -eq $noirState.Groups[1].Value) `
         "a colour grade does not change the world"
+
+    Write-Host "A camera flown along a path"
+    $cameraFile = Join-Path $work 'camera.txt'
+
+    @'
+# tic   x     y      z   yaw  pitch
+0    1056  -3616   41   90    0
+40   1056  -3300   60   90    6
+80   1300  -3300   60  180    0
+'@ | Set-Content -Encoding ASCII $cameraFile
+
+    $camera = Run-Render "camera" @('-tics', '90', '-renderskip', '5',
+        '-camerapath', $cameraFile)
+    $cameraFrames = Get-ChildItem $camera.Dir -Filter 'frame_*.png' | Sort-Object Name
+
+    Assert-True ($cameraFrames.Count -gt 0) "the path rendered frames"
+
+    $cameraManifest = Read-Manifest $camera.Dir
+
+    Assert-True ($cameraManifest['camera_keys'] -eq '3') "the manifest records the path's keys"
+    Assert-True (-not [string]::IsNullOrEmpty($cameraManifest['camera'])) `
+        "and the file it came from"
+
+    # The camera is presentation: a take from a path and a take from the player's eyes are the same
+    # run, so the world hash has to match exactly.
+    $plain90 = Run-Render "plain90" @('-tics', '90', '-renderskip', '5')
+
+    $cameraState = [regex]::Match($camera.Log, 'State: mobj=(\S+) sector=(\S+)')
+    $plain90State = [regex]::Match($plain90.Log, 'State: mobj=(\S+) sector=(\S+)')
+
+    Assert-True $cameraState.Success "the path run reported a world state"
+    Assert-True ($cameraState.Groups[1].Value -eq $plain90State.Groups[1].Value) `
+        "a camera path does not change the world"
+
+    # And it has to be visible: a path that made no difference would pass the hash check above
+    # while showing the player's own view.
+    $plain90Frames = Get-ChildItem $plain90.Dir -Filter 'frame_*.png' | Sort-Object Name
+
+    $difference = Frame-Difference $cameraFrames[30].FullName $plain90Frames[30].FullName
+
+    Assert-True ($difference -gt 4) `
+        ("the path looks somewhere else: mean difference " + [math]::Round($difference, 1))
+
+    $moved = Frame-Difference $cameraFrames[0].FullName $cameraFrames[60].FullName
+
+    Assert-True ($moved -gt 1) `
+        ("and the camera moves during the take: " + [math]::Round($moved, 1))
+
+    Write-Host "A broken camera path"
+    $brokenFile = Join-Path $work 'camera-broken.txt'
+
+    @'
+0    1056  -3616  41  90  0
+20   nowhere at all
+60   1300  -3300  60  180 0
+'@ | Set-Content -Encoding ASCII $brokenFile
+
+    $broken = Run-Render "camera-broken" @('-tics', '70', '-renderskip', '5',
+        '-camerapath', $brokenFile)
+
+    Assert-True ($broken.Log -match 'Camera: .*:2:') "the bad line is named with its number"
+    Assert-True ((Get-ChildItem $broken.Dir -Filter 'frame_*.png').Count -gt 0) `
+        "and the shot is still rendered"
 
     Write-Host "Render test passed."
 }

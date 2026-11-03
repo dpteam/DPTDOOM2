@@ -130,6 +130,11 @@ namespace DPTDOOM.Headless
                     return RenderSequence.Run(args, config, content);
                 }
 
+                if (args.camerapath.Present)
+                {
+                    Console.WriteLine("Camera: -camerapath only applies to -render; ignoring it.");
+                }
+
                 var video = new HeadlessVideo(config, content);
 
         if (args.profile.Present && video.Profile != null)

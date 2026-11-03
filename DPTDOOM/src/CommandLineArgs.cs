@@ -143,6 +143,9 @@ namespace DPTDOOM
         /// </summary>
         public readonly Arg<int> yaw;
 
+        /// <summary>A file of camera key frames: tic, x, y, z, yaw and pitch per line.</summary>
+        public readonly Arg<string> camerapath;
+
         /// <summary>Which part of the frame to render: full, world, weapon or hud.</summary>
         public readonly Arg<string> renderlayer;
 
@@ -365,6 +368,7 @@ namespace DPTDOOM
             renderres = GetInt(args, "-renderres");
             renderskip = GetInt(args, "-renderskip");
             yaw = GetInt(args, "-yaw");
+            camerapath = GetString(args, "-camerapath");
 
             renderlayer = GetString(args, "-renderlayer");
             renderkey = GetString(args, "-renderkey");

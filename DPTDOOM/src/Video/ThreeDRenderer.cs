@@ -822,6 +822,26 @@ namespace DPTDOOM.Video
         public bool SkipPlayerSprites;
 
         /// <summary>
+        /// True when the camera is placed from a path instead of from the player.
+        ///
+        /// The renderer has always taken its position from the player's mobj, because in a game the
+        /// camera *is* the player. A take needs the opposite: the camera looks at the player, or at
+        /// the room the player has not entered yet, so the position comes from a file and the
+        /// simulation is not consulted. Clearing the flag puts the camera back on the player with
+        /// no other state to restore.
+        /// </summary>
+        public bool FreeCamera;
+
+        /// <summary>Camera position and angle used when <see cref="FreeCamera"/> is set.</summary>
+        public Fixed CameraX;
+        public Fixed CameraY;
+        public Fixed CameraZ;
+        public Angle CameraAngle;
+
+        /// <summary>Tilt added to the view while the camera is free, in the same unit as -pitch.</summary>
+        public Fixed CameraPitch;
+
+        /// <summary>
         /// Draws the world with an optional vertical tilt.
         ///
         /// The tilt is a shear of the projection: the horizon moves up or down the
@@ -852,7 +872,9 @@ namespace DPTDOOM.Video
         {
             this.frameFrac = frameFrac;
 
-            ApplyViewPitch(viewPitch);
+            // A camera on a path adds its own tilt to whatever the command line asked for, so a
+            // take can be shot with a constant tilt and a moving one at the same time.
+            ApplyViewPitch(FreeCamera ? viewPitch + CameraPitch : viewPitch);
 
             var setupStart = profile.Stamp();
 
@@ -862,6 +884,17 @@ namespace DPTDOOM.Video
             viewY = player.Mobj.GetInterpolatedY(frameFrac);
             viewZ = player.GetInterpolatedViewZ(frameFrac);
             viewAngle = player.GetInterpolatedAngle(frameFrac) + viewYaw;
+
+            // The one place a free camera is applied. Every consumer of the view - BSP culling,
+            // wall projection, sprite sorting, flats, the sky - reads these four fields and
+            // nothing else, so overriding them here moves the camera and leaves the world alone.
+            if (FreeCamera)
+            {
+                viewX = CameraX;
+                viewY = CameraY;
+                viewZ = CameraZ;
+                viewAngle = CameraAngle;
+            }
 
             viewSin = Trig.Sin(viewAngle);
             viewCos = Trig.Cos(viewAngle);

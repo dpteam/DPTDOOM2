@@ -55,6 +55,21 @@ namespace DPTDOOM.Video
         public byte[] Covered => screen.Covered;
 
         /// <summary>
+        /// A camera placed from a path instead of from the player, for a take.
+        ///
+        /// Kept here rather than read from the game because it is the same word as the layers and
+        /// the grade: what the frame looks like, not what the world is. The frame-sequence loop
+        /// samples the path and writes these fields; nothing else in the engine ever sets them.
+        /// </summary>
+        public bool FreeCamera;
+
+        public Fixed CameraX;
+        public Fixed CameraY;
+        public Fixed CameraZ;
+        public Angle CameraAngle;
+        public Fixed CameraPitch;
+
+        /// <summary>
         /// A colour grade applied to the palette table, for a render.
         ///
         /// The renderer works in palette indices and converts once per frame, so grading the 256
@@ -255,6 +270,12 @@ namespace DPTDOOM.Video
                     threeD.RoflMode = config.rofl_mode;
                     threeD.Stats = stats;
                     threeD.SkipPlayerSprites = RenderLayer == Layer.World;
+                    threeD.FreeCamera = FreeCamera;
+                    threeD.CameraX = CameraX;
+                    threeD.CameraY = CameraY;
+                    threeD.CameraZ = CameraZ;
+                    threeD.CameraAngle = CameraAngle;
+                    threeD.CameraPitch = CameraPitch;
                     threeD.Render(displayPlayer, frameFrac, viewPitch, viewYaw);
 
                     var hudStart = Profile.Stamp();

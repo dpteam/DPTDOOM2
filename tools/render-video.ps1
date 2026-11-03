@@ -44,6 +44,10 @@ param(
 
     [int]$Pitch = 0,
     [int]$Yaw = 0,
+
+    # A file of camera key frames: tic, x, y, z, yaw, pitch per line. The camera leaves the player.
+    [string]$CameraPath = "",
+
     [int]$Warp = 1,
     [int]$Skill = 3,
 
@@ -115,6 +119,14 @@ if ($Yaw -ne 0) {
     $arguments += @('-yaw', "$Yaw")
 }
 
+if ($CameraPath -ne '') {
+    if (-not (Test-Path $CameraPath)) {
+        throw "Camera path not found: $CameraPath"
+    }
+
+    $arguments += @('-camerapath', $CameraPath)
+}
+
 if ($GameArgs.Count -gt 0) {
     $arguments += $GameArgs
 }
@@ -124,7 +136,7 @@ Write-Host "Rendering $Tics tics at $Fps frame(s) per tic..."
 $log = & $Exe @arguments 2>&1 | Out-String
 
 foreach ($line in ($log -split "`r?`n")) {
-    if ($line -match '^(Rendered|Sequence|State|map |Warning: decorate problem)') {
+    if ($line -match '^(Rendered|Sequence|State|Camera|map |Warning: decorate problem)') {
         Write-Host "  $line"
     }
 }
@@ -138,7 +150,7 @@ if (-not (Test-Path $manifest)) {
 $values = @{}
 
 foreach ($line in Get-Content $manifest) {
-    if ($line -match '^\s*([a-z]+)\s*=\s*(.*)$') {
+    if ($line -match '^\s*([a-z_]+)\s*=\s*(.*)$') {
         $values[$matches[1]] = $matches[2].Trim()
     }
 }
