@@ -312,7 +312,77 @@ public void APatchThatLiesAboutItsSizeDrawsNothingInsteadOfThrowing()
     StringAssert.Contains(text, "NEG", text);
 }
 
-private static string BuildMalformedTextureWad()
+/// <summary>
+        /// A PWAD whose texture directory holds nothing usable must not take the IWAD's textures
+        /// with it.
+        ///
+        /// A PWAD's TEXTURE1 replaces the IWAD's, which is right - an editor writes a merged list.
+        /// But a directory with no usable record leaves the game with **no** textures at all, and
+        /// then every wall, every flat edge and the sky draw as nothing: a black room with geometry
+        /// in it. ademo1.wad ships exactly that on purpose, and the level it loads is Doom II's,
+        /// whose texture names are all stock, so the whole map turned black for no visible reason.
+        /// </summary>
+        [TestMethod]
+        public void AnUnusableTextureDirectoryFallsBackToTheIwads()
+        {
+            var path = BuildJunkTextureWad();
+
+            try
+            {
+                LoadReport.Clear();
+
+                using (var wad = new Wad(new[] { WadPath.Doom2, path }))
+                {
+                    var lookup = new TextureLookup(wad);
+
+                    Assert.IsTrue(lookup.Count > 400,
+                        "the IWAD's textures are still there: " + lookup.Count);
+                    Assert.IsTrue(lookup.GetNumber("STARTAN3") >= 0,
+                        "and the level's own texture names resolve again");
+
+                    var text = LoadReport.Describe();
+
+                    StringAssert.Contains(text, "unusable texture directory", text);
+                    StringAssert.Contains(text, "the mod's own textures are missing", text);
+                }
+            }
+            finally
+            {
+                TryDelete(path);
+            }
+        }
+
+        /// <summary>
+        /// A PWAD with a texture directory of one record that declares a 0x0 texture - the shape
+        /// ademo1.wad uses, where the entries are data for the original executable rather than
+        /// pictures.
+        /// </summary>
+        private static string BuildJunkTextureWad()
+        {
+            var pnames = new byte[12];
+            WriteInt32(pnames, 0, 1);
+            var patchName = Encoding.ASCII.GetBytes("NOEXIST");
+            Array.Copy(patchName, 0, pnames, 4, patchName.Length);
+
+            var textureData = new byte[4 + 4 + 22];
+            WriteInt32(textureData, 0, 1);
+            WriteInt32(textureData, 4, 8);
+            WriteTextureRecord(textureData, 8, "JUNK", 0, 0, 1);
+
+            var lumps = new List<KeyValuePair<string, byte[]>>
+            {
+                Lump("PNAMES", pnames),
+                Lump("TEXTURE1", textureData)
+            };
+
+            var path = Path.Combine(
+                Path.GetTempPath(), "dptdoom-junktex-" + Guid.NewGuid().ToString("N") + ".wad");
+
+            WriteWad(path, lumps);
+            return path;
+        }
+
+        private static string BuildMalformedTextureWad()
         {
             var pnames = new byte[12];
             WriteInt32(pnames, 0, 1);

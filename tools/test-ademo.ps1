@@ -88,6 +88,17 @@ try {
     Assert-True ([int]$spriteCount.Groups[1].Value -gt 1600) `
         ("the WAD's own sprites were read: " + $spriteCount.Groups[1].Value)
 
+    # ademo1.wad ships a TEXTURE1 with fifty-one records and not one usable texture, on purpose -
+    # they are data for the original executable, not pictures. A PWAD's TEXTURE1 replaces the
+    # IWAD's, so the game used to end up with no textures at all: every wall, every flat edge and
+    # the sky drew as nothing, and the level was a black room with geometry in it. The loader now
+    # falls back to the IWAD's directory and says so.
+    $textureCount = [regex]::Match($text, 'textures: OK \((\d+) textures')
+    Assert-True $textureCount.Success "the texture loader reported a count"
+    Assert-True ([int]$textureCount.Groups[1].Value -gt 400) `
+        ("the IWAD's textures survived the mod's directory: " + $textureCount.Groups[1].Value)
+    Assert-True ($text -like "*unusable texture directory*") "and the fallback is reported"
+
     Write-Host "ADEMO test passed."
 }
 catch {

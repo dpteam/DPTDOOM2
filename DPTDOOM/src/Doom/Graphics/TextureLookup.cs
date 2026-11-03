@@ -69,10 +69,47 @@ namespace DPTDOOM
             nameToNumber = new Dictionary<string, int>();
 
             var patches = LoadPatches(wad);
+            ReadTextureLumps(wad, patches, true);
 
+            if (textures.Count == 0)
+            {
+                // A PWAD's TEXTURE1 replaces the IWAD's, and that is right: an editor writes a
+                // merged list, so replacing is the same thing as adding. What is not right is that
+                // a directory with nothing usable takes every texture in the game with it - then
+                // every wall, every flat edge and the sky draw as nothing, which is a black room
+                // with geometry in it and no message anywhere.
+                //
+                // ademo1.wad ships exactly such a directory, on purpose: it is an exploit sample.
+                // The first directory in the list is the IWAD's, because the game is loaded first,
+                // so retrying with it keeps the level looking like a level. The mod's own textures
+                // stay missing, and this line says so instead of leaving a black screen unexplained.
+                LoadReport.Add("unusable texture directory",
+                    "the mod's TEXTURE1 holds no usable texture",
+                    "the IWAD's textures are used instead; the mod's own textures are missing");
+
+                patches = LoadPatches(wad, false);
+                ReadTextureLumps(wad, patches, false);
+            }
+
+            AddPk3Textures(wad);
+
+            // Last, so a text definition can use PNG patches from the PK3 and can override a
+            // texture the same PK3 shipped as a single PNG.
+            ApplyDefinitions(wad, patches);
+        }
+
+        /// <summary>
+        /// Reads TEXTURE1 and TEXTURE2 into the table, either the last pair in the WAD list or the
+        /// first.
+        ///
+        /// The last pair is what vanilla reads - a PWAD's directory wins - and the first is the
+        /// IWAD's, used only as the fallback above.
+        /// </summary>
+        private void ReadTextureLumps(Wad wad, Patch[] patches, bool preferLast)
+        {
             for (var n = 1; n <= 2; n++)
             {
-                var lumpNumber = wad.GetLumpNumber("TEXTURE" + n);
+                var lumpNumber = TextureLump(wad, "TEXTURE" + n, preferLast);
                 if (lumpNumber == -1)
                 {
                     break;
@@ -127,12 +164,21 @@ namespace DPTDOOM
                     nameToTexture.TryAdd(texture.Name, texture);
                 }
             }
+        }
 
-            AddPk3Textures(wad);
+        /// <summary>
+        /// The lump number of a texture directory, either the last one in the WAD list or the first.
+        /// </summary>
+        private static int TextureLump(Wad wad, string name, bool preferLast)
+        {
+            if (preferLast)
+            {
+                return wad.GetLumpNumber(name);
+            }
 
-            // Last, so a text definition can use PNG patches from the PK3 and can override a
-            // texture the same PK3 shipped as a single PNG.
-            ApplyDefinitions(wad, patches);
+            var numbers = wad.GetLumpNumbers(name);
+
+            return numbers.Length == 0 ? -1 : numbers[0];
         }
 
         /// <summary>
@@ -477,7 +523,12 @@ namespace DPTDOOM
 
         private static Patch[] LoadPatches(Wad wad)
         {
-            var patchNames = LoadPatchNames(wad);
+            return LoadPatches(wad, true);
+        }
+
+        private static Patch[] LoadPatches(Wad wad, bool preferLast)
+        {
+            var patchNames = LoadPatchNames(wad, preferLast);
             var patches = new Patch[patchNames.Length];
             for (var i = 0; i < patches.Length; i++)
             {
@@ -609,7 +660,12 @@ namespace DPTDOOM
 
         private static string[] LoadPatchNames(Wad wad)
         {
-            var lump = wad.GetLumpNumber("PNAMES");
+            return LoadPatchNames(wad, true);
+        }
+
+        private static string[] LoadPatchNames(Wad wad, bool preferLast)
+        {
+            var lump = TextureLump(wad, "PNAMES", preferLast);
 
             if (lump == -1)
             {
