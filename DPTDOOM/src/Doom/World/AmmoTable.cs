@@ -24,6 +24,12 @@ namespace DPTDOOM
         public int MaxAmount;
         public int InitialAmount;
 
+        /// <summary>The actor a pickup spawns, or -1 for an ammo type with no actor.</summary>
+        public int ActorType = -1;
+
+        /// <summary>What the pickup says, or null to say nothing new.</summary>
+        public string PickupMessage;
+
         public AmmoDef(string name, int maxAmount, int initialAmount)
         {
             Name = name;

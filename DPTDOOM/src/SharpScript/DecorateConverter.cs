@@ -61,6 +61,31 @@ namespace DPTDOOM.Scripting
         /// <summary>The line each unsupported property was written on, parallel to it.</summary>
         public readonly List<int> UnsupportedLines = new List<int>();
 
+        /// <summary>Whether this block describes a weapon (parent DoomWeapon, Weapon, stock or mod weapon).</summary>
+        public bool IsWeapon;
+
+        /// <summary>Whether this block describes an ammo type (parent Ammo or a stock ammo class).</summary>
+        public bool IsAmmo;
+
+        /// <summary>Weapon and ammo properties accepted by the reader, with the line each was written on.</summary>
+        public readonly List<KeyValuePair<string, int>> WeaponPropertyLines =
+            new List<KeyValuePair<string, int>>();
+
+        public string WeaponAmmoType;
+        public string WeaponAmmoType2;
+        public int WeaponAmmoUse = 1;
+        public int WeaponAmmoUse2;
+        public int WeaponAmmoGive;
+        public int WeaponAmmoGive2;
+        public int WeaponSlot = -1;
+        public int WeaponSelectionOrder;
+
+        public int InventoryMaxAmount;
+        public int InventoryAmount;
+        public bool HasInventoryMaxAmount;
+        public bool HasInventoryAmount;
+        public string PickupMessage;
+
         /// <summary>Whether the block carried a States section.</summary>
         public bool HasStates;
 
@@ -539,6 +564,7 @@ namespace DPTDOOM.Scripting
                                      IList<string> warnings)
         {
             var actors = Parse(text, problems);
+            ClassifyActors(actors);
             var script = new StringBuilder();
 
             script.Append("// Generated from DECORATE. Edits are lost: change the DECORATE file.\n");
@@ -547,6 +573,10 @@ namespace DPTDOOM.Scripting
             // belongs to, or one defined later in the file, so registering names as a side effect of
             // emission would make valid references depend on their position in the text.
             var targets = new Dictionary<DecorateActor, MobjInfo>();
+
+            // Types resolved so far, by DECORATE name. A weapon or ammo class defined earlier in
+            // the same file can be a parent before ActorNames is filled in the second pass.
+            var resolvedTypes = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 
             // The block that finally describes each DoomEdNum. A file that declares the same actor
             // twice - a patch applied on top of itself, which old mods do - must not produce two
@@ -557,7 +587,7 @@ namespace DPTDOOM.Scripting
 
             foreach (var actor in actors)
             {
-                var target = ResolveTarget(actor, table, problems);
+                var target = ResolveTarget(actor, table, problems, resolvedTypes);
 
                 if (target == null)
                 {
@@ -565,6 +595,13 @@ namespace DPTDOOM.Scripting
                 }
 
                 targets[actor] = target;
+
+                var resolvedType = IndexOfActor(table, target);
+
+                if (resolvedType >= 0 && !string.IsNullOrEmpty(actor.Name))
+                {
+                    resolvedTypes[actor.Name] = resolvedType;
+                }
 
                 DecorateActor previous;
 
@@ -644,6 +681,16 @@ namespace DPTDOOM.Scripting
                                  "is left as it was");
                 }
 
+                if (!actor.IsWeapon && !actor.IsAmmo && actor.WeaponPropertyLines.Count > 0)
+                {
+                    foreach (var property in actor.WeaponPropertyLines)
+                    {
+                        problems.Add(actor.Name + " line " + property.Value + ": '" + property.Key +
+                                     "' applies to weapons and ammunition, not to this actor, so it " +
+                                     "is left as it was");
+                    }
+                }
+
                 if (actor.HasStates && actor.Chains.Count == 0)
                 {
                     // A States section was written and nothing came out of it - every label was
@@ -654,7 +701,7 @@ namespace DPTDOOM.Scripting
                 }
 
                 if (actor.Numbers.Count == 0 && actor.Flags.Count == 0 && actor.Sounds.Count == 0 &&
-                    actor.Chains.Count == 0)
+                    actor.Chains.Count == 0 && !actor.IsWeapon && !actor.IsAmmo)
                 {
                     // Nothing to say, so nothing is emitted. An empty patch would still be
                     // an entry in the report and would look like work.
@@ -702,6 +749,10 @@ namespace DPTDOOM.Scripting
                 // describes. They come after the frames exist, which is why this is a second pass.
                 EmitSounds(script, actor, problems);
 
+                // Weapon and ammo registration goes after the states: the script calls refer to
+                // the state names that the State(...) calls above have just defined.
+                EmitWeaponRegistration(script, actor, table, target, problems);
+
                 script.Append("}\n");
 
                 // Conditions and spawn expressions come after the definition they belong to, as
@@ -725,10 +776,12 @@ namespace DPTDOOM.Scripting
         /// able to add a monster rather than only change one.
         /// </summary>
         private static MobjInfo ResolveTarget(DecorateActor actor, MobjInfo[] table,
-                                              IList<string> problems)
+                                              IList<string> problems,
+                                              IDictionary<string, int> resolvedTypes)
         {
             var number = actor.DoomEdNum;
             var parentType = -1;
+            var weaponOrAmmo = actor.IsWeapon || actor.IsAmmo;
 
             // A named actor without a number may already have been defined in an earlier lump.
             // Resolve that name before allocating anything: refining an actor must not consume a
@@ -751,6 +804,19 @@ namespace DPTDOOM.Scripting
                 if (TryResolveName(actor.ParentName, out parentNumber))
                 {
                     parentType = DoomInfo.TypeOf(parentNumber);
+                }
+                else if (weaponOrAmmo)
+                {
+                    // DoomWeapon, Weapon and Ammo are ZDoom class names, not actors in the map
+                    // table. A weapon or ammo actor inherits from one of them, or from a class
+                    // defined earlier in the same file. The latter already has a type by now.
+                    int localType;
+
+                    if (resolvedTypes != null &&
+                        resolvedTypes.TryGetValue(actor.ParentName, out localType))
+                    {
+                        parentType = localType;
+                    }
                 }
                 else
                 {
@@ -788,7 +854,7 @@ namespace DPTDOOM.Scripting
                 // below rather than being silently swallowed.
                 if (actor.Numbers.Count == 0 && actor.Flags.Count == 0 &&
                     actor.Sounds.Count == 0 && actor.Chains.Count == 0 &&
-                    actor.Unsupported.Count == 0)
+                    !actor.IsWeapon && !actor.IsAmmo && actor.Unsupported.Count == 0)
                 {
                     return null;
                 }
@@ -844,6 +910,208 @@ namespace DPTDOOM.Scripting
             // There is no realistic way to reach this, but returning an existing number would be
             // worse than exhausting the reserve: it would silently rewrite somebody else's actor.
             return FirstInternalDoomEdNum;
+        }
+
+        /// <summary>
+        /// Marks weapon and ammo actors by their parent, including parents declared in the same
+        /// file. A weapon inherits from DoomWeapon, Weapon, a stock weapon or another weapon;
+        /// an ammo type inherits from Ammo or a stock ammo class.
+        /// </summary>
+        private static void ClassifyActors(IList<DecorateActor> actors)
+        {
+            for (var i = 0; i < actors.Count; i++)
+            {
+                var actor = actors[i];
+                actor.IsWeapon = IsWeaponParent(actor.ParentName);
+                actor.IsAmmo = IsAmmoParent(actor.ParentName);
+            }
+
+            // A child may name a class defined later in the same file; repeat until no new
+            // classification appears. The set is small (the actors in one DECORATE text).
+            var changed = true;
+
+            while (changed)
+            {
+                changed = false;
+
+                for (var i = 0; i < actors.Count; i++)
+                {
+                    var actor = actors[i];
+
+                    if (actor.IsWeapon || actor.IsAmmo || string.IsNullOrEmpty(actor.ParentName))
+                    {
+                        continue;
+                    }
+
+                    for (var j = 0; j < actors.Count; j++)
+                    {
+                        var parent = actors[j];
+
+                        if (ReferenceEquals(parent, actor) ||
+                            !string.Equals(parent.Name, actor.ParentName, StringComparison.OrdinalIgnoreCase))
+                        {
+                            continue;
+                        }
+
+                        if (parent.IsWeapon || parent.IsAmmo)
+                        {
+                            actor.IsWeapon = parent.IsWeapon;
+                            actor.IsAmmo = parent.IsAmmo;
+                            changed = true;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+
+        private static bool IsWeaponParent(string name)
+        {
+            if (string.IsNullOrEmpty(name))
+            {
+                return false;
+            }
+
+            if (string.Equals(name, "DoomWeapon", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(name, "Weapon", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            int index;
+            return WeaponTable.TryGetIndex(name, out index);
+        }
+
+        private static bool IsAmmoParent(string name)
+        {
+            if (string.IsNullOrEmpty(name))
+            {
+                return false;
+            }
+
+            if (string.Equals(name, "Ammo", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            int index;
+            return AmmoTable.TryGetIndex(name, out index);
+        }
+
+        private static int IndexOfActor(MobjInfo[] table, MobjInfo target)
+        {
+            if (table == null || target == null)
+            {
+                return -1;
+            }
+
+            for (var i = 0; i < table.Length; i++)
+            {
+                if (ReferenceEquals(table[i], target))
+                {
+                    return i;
+                }
+            }
+
+            return DoomInfo.TypeOf(target.DoomEdNum);
+        }
+
+        /// <summary>
+        /// Emits Ammo(...) or Weapon(...) for a weapon or ammo actor. The script layer turns the
+        /// call into an entry in <see cref="AmmoTable"/> or <see cref="WeaponTable"/>; the state
+        /// arguments name frames defined above in this same actor block.
+        /// </summary>
+        private static void EmitWeaponRegistration(StringBuilder script, DecorateActor actor,
+                                                   MobjInfo[] table, MobjInfo target,
+                                                   IList<string> problems)
+        {
+            if (!actor.IsWeapon && !actor.IsAmmo)
+            {
+                return;
+            }
+
+            var type = IndexOfActor(table, target);
+
+            if (actor.IsAmmo)
+            {
+                script.Append("    Ammo(\"").Append(Escape(actor.Name)).Append("\", ")
+                      .Append(actor.InventoryMaxAmount.ToString(CultureInfo.InvariantCulture))
+                      .Append(", ")
+                      .Append(actor.InventoryAmount.ToString(CultureInfo.InvariantCulture));
+
+                if (actor.PickupMessage != null)
+                {
+                    script.Append(", \"").Append(Escape(actor.PickupMessage)).Append("\"");
+                }
+
+                script.Append(");\n");
+            }
+
+            if (actor.IsWeapon)
+            {
+                if (actor.HasInventoryMaxAmount || actor.HasInventoryAmount)
+                {
+                    problems.Add(actor.Name + " line " + actor.Line +
+                                 ": 'Inventory.MaxAmount' and 'Inventory.Amount' are ammo properties, " +
+                                 "so they are left as they were");
+                }
+
+                script.Append("    Weapon(\"").Append(Escape(actor.Name)).Append("\", ")
+                      .Append(type.ToString(CultureInfo.InvariantCulture)).Append(", ")
+                      .Append(Quote(actor.WeaponAmmoType)).Append(", ")
+                      .Append(actor.WeaponAmmoUse.ToString(CultureInfo.InvariantCulture)).Append(", ")
+                      .Append(actor.WeaponAmmoGive.ToString(CultureInfo.InvariantCulture)).Append(", ")
+                      .Append(Quote(actor.WeaponAmmoType2)).Append(", ")
+                      .Append(actor.WeaponAmmoUse2.ToString(CultureInfo.InvariantCulture)).Append(", ")
+                      .Append(actor.WeaponAmmoGive2.ToString(CultureInfo.InvariantCulture)).Append(", ")
+                      .Append(actor.WeaponSlot.ToString(CultureInfo.InvariantCulture)).Append(", ")
+                      .Append(actor.WeaponSelectionOrder.ToString(CultureInfo.InvariantCulture)).Append(", ")
+                      .Append(Quote(ChainStart(actor, "Ready"))).Append(", ")
+                      .Append(Quote(ChainStart(actor, "Raise"))).Append(", ")
+                      .Append(Quote(ChainStart(actor, "Lower"))).Append(", ")
+                      .Append(Quote(ChainStart(actor, "Fire"))).Append(", ")
+                      .Append(Quote(ChainStart(actor, "Flash"))).Append(", ")
+                      .Append(Quote(ChainStart(actor, "AltFire"))).Append(", ")
+                      .Append(Quote(ChainStart(actor, "AltFlash"))).Append(", ")
+                      .Append(Quote(ChainStart(actor, "Select"))).Append(", ")
+                      .Append(Quote(ChainStart(actor, "Deselect")));
+
+                if (actor.PickupMessage != null)
+                {
+                    script.Append(", \"").Append(Escape(actor.PickupMessage)).Append("\"");
+                }
+
+                script.Append(");\n");
+            }
+        }
+
+        private static string ChainStart(DecorateActor actor, string label)
+        {
+            foreach (var chain in actor.Chains)
+            {
+                if (chain.Frames.Count > 0 &&
+                    string.Equals(chain.Label, label, StringComparison.OrdinalIgnoreCase))
+                {
+                    return FrameName(chain.Label, 1);
+                }
+            }
+
+            return "";
+        }
+
+        private static string Quote(string text)
+        {
+            return "\"" + Escape(text) + "\"";
+        }
+
+        private static string Escape(string text)
+        {
+            if (string.IsNullOrEmpty(text))
+            {
+                return "";
+            }
+
+            return text.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\r", "").Replace("\n", "\\n");
         }
 
         private static bool TryResolveName(string name, out int number)
@@ -902,8 +1170,10 @@ namespace DPTDOOM.Scripting
                     if (frame.Action.Length > 0)
                     {
                         Action<World, Mobj> action;
+                        Action<World, Player, PlayerSpriteDef> playerAction;
 
-                        if (!DoomInfo.TryGetAction(frame.Action, out action))
+                        if (!DoomInfo.TryGetAction(frame.Action, out action) &&
+                            !DoomInfo.TryGetPlayerAction(frame.Action, out playerAction))
                         {
                             // Named with the actions that exist, because the useful answer to
                             // "this action is missing" is not "no" but "not here, and here is
@@ -955,7 +1225,7 @@ namespace DPTDOOM.Scripting
                     script.Append(");\n");
                 }
 
-                var property = StatePropertyFor(chain.Label);
+                var property = StatePropertyFor(actor, chain.Label);
 
                 if (property != null)
                 {
@@ -1707,9 +1977,31 @@ namespace DPTDOOM.Scripting
         /// The engine state property a DECORATE label initialises, or null when the label is
         /// only a jump target inside the actor.
         /// </summary>
-        private static string StatePropertyFor(string label)
+        private static string StatePropertyFor(DecorateActor actor, string label)
         {
-            switch (label.ToLowerInvariant())
+            var key = label.ToLowerInvariant();
+
+            // A weapon's Raise is the draw animation, not a monster's resurrection state.
+            // Every weapon label is stored on the WeaponDef by the Weapon(...) call below,
+            // so binding it to an MobjInfo slot would put the same frames in two places.
+            if (actor.IsWeapon)
+            {
+                switch (key)
+                {
+                    case "ready":
+                    case "select":
+                    case "deselect":
+                    case "fire":
+                    case "altfire":
+                    case "flash":
+                    case "altflash":
+                    case "raise":
+                    case "lower":
+                        return null;
+                }
+            }
+
+            switch (key)
             {
                 case "spawn": return "SpawnState";
                 case "see": return "SeeState";
@@ -1903,6 +2195,11 @@ namespace DPTDOOM.Scripting
                     continue;
                 }
 
+                if (TryReadWeaponProperty(actor, token, value, problems))
+                {
+                    continue;
+                }
+
                 string mapped;
 
                 if (NumberProperties.TryGetValue(token.Text, out mapped))
@@ -1934,6 +2231,101 @@ namespace DPTDOOM.Scripting
                 actor.Unsupported.Add(new KeyValuePair<string, string>(token.Text, value.Text));
                 actor.UnsupportedLines.Add(token.Line);
             }
+        }
+
+        /// <summary>
+        /// Reads the weapon, inventory and ammo properties. Returns true when the property was
+        /// one of them, including a malformed value that has already been reported; false lets
+        /// the caller try the monster properties and then the unsupported list.
+        /// </summary>
+        private static bool TryReadWeaponProperty(DecorateActor actor, Token name, Token value,
+                                                  IList<string> problems)
+        {
+            var key = name.Text.ToLowerInvariant();
+
+            switch (key)
+            {
+                case "weapon.ammotype":
+                case "weapon.ammotype1":
+                    actor.WeaponAmmoType = value.Text;
+                    actor.WeaponPropertyLines.Add(new KeyValuePair<string, int>(name.Text, name.Line));
+                    return true;
+
+                case "weapon.ammotype2":
+                    actor.WeaponAmmoType2 = value.Text;
+                    actor.WeaponPropertyLines.Add(new KeyValuePair<string, int>(name.Text, name.Line));
+                    return true;
+
+                case "weapon.ammouse":
+                case "weapon.ammouse1":
+                    return ReadWeaponNumber(actor, name, value, problems,
+                        ref actor.WeaponAmmoUse, "Weapon.AmmoUse");
+
+                case "weapon.ammouse2":
+                    return ReadWeaponNumber(actor, name, value, problems,
+                        ref actor.WeaponAmmoUse2, "Weapon.AmmoUse2");
+
+                case "weapon.ammogive":
+                case "weapon.ammogive1":
+                    return ReadWeaponNumber(actor, name, value, problems,
+                        ref actor.WeaponAmmoGive, "Weapon.AmmoGive");
+
+                case "weapon.ammogive2":
+                    return ReadWeaponNumber(actor, name, value, problems,
+                        ref actor.WeaponAmmoGive2, "Weapon.AmmoGive2");
+
+                case "weapon.slotnumber":
+                    return ReadWeaponNumber(actor, name, value, problems,
+                        ref actor.WeaponSlot, "Weapon.SlotNumber");
+
+                case "weapon.selectionorder":
+                    return ReadWeaponNumber(actor, name, value, problems,
+                        ref actor.WeaponSelectionOrder, "Weapon.SelectionOrder");
+
+                case "inventory.maxamount":
+                    actor.HasInventoryMaxAmount = true;
+                    if (!ReadWeaponNumber(actor, name, value, problems,
+                        ref actor.InventoryMaxAmount, "Inventory.MaxAmount"))
+                    {
+                        actor.HasInventoryMaxAmount = false;
+                    }
+                    return true;
+
+                case "inventory.amount":
+                    actor.HasInventoryAmount = true;
+                    if (!ReadWeaponNumber(actor, name, value, problems,
+                        ref actor.InventoryAmount, "Inventory.Amount"))
+                    {
+                        actor.HasInventoryAmount = false;
+                    }
+                    return true;
+
+                case "inventory.pickupmessage":
+                    actor.PickupMessage = value.Text;
+                    actor.WeaponPropertyLines.Add(new KeyValuePair<string, int>(name.Text, name.Line));
+                    return true;
+
+                default:
+                    return false;
+            }
+        }
+
+        private static bool ReadWeaponNumber(DecorateActor actor, Token name, Token value,
+                                             IList<string> problems, ref int target, string spelling)
+        {
+            var number = value.IsNumber ? value.Number : -1;
+
+            if (number < 0 && !int.TryParse(value.Text, NumberStyles.Integer,
+                                            CultureInfo.InvariantCulture, out number))
+            {
+                problems.Add(actor.Name + " line " + value.Line + ": '" + name.Text +
+                             "' needs a whole number, found '" + value.Text + "'");
+                return false;
+            }
+
+            target = number;
+            actor.WeaponPropertyLines.Add(new KeyValuePair<string, int>(name.Text, name.Line));
+            return true;
         }
 
         /// <summary>
