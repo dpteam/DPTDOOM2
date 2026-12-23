@@ -172,6 +172,21 @@ namespace DPTDOOM
         public static bool DefineState(int number, Sprite sprite, int frame, int tics,
                                        Action<World, Mobj> action, MobjState next)
         {
+            return DefineState(number, sprite, frame, tics, action, null, next);
+        }
+
+        /// <summary>
+        /// The same, with a player action as well.
+        ///
+        /// A weapon's frames are run by the player sprite, not by a map object, so their actions
+        /// have the (World, Player, PlayerSpriteDef) signature. A frame carries one of the two:
+        /// the action name decides which table it came from.
+        /// </summary>
+        public static bool DefineState(int number, Sprite sprite, int frame, int tics,
+                                       Action<World, Mobj> action,
+                                       Action<World, Player, PlayerSpriteDef> playerAction,
+                                       MobjState next)
+        {
             var table = States;
 
             if (number < CustomStateFirst || number >= table.Length)
@@ -185,7 +200,7 @@ namespace DPTDOOM
             def.Frame = frame;
             def.Tics = tics;
             def.MobjAction = action;
-            def.PlayerAction = null;
+            def.PlayerAction = playerAction;
             def.Next = next;
             return true;
         }
@@ -288,6 +303,8 @@ namespace DPTDOOM
         /// </summary>
         private static Dictionary<string, Action<World, Mobj>> actionNames;
 
+        private static Dictionary<string, Action<World, Player, PlayerSpriteDef>> playerActionNames;
+
         public static bool TryGetAction(string name, out Action<World, Mobj> action)
         {
             action = null;
@@ -309,6 +326,84 @@ namespace DPTDOOM
 
             return name.StartsWith("A_", StringComparison.OrdinalIgnoreCase) &&
                    table.TryGetValue(name.Substring(2), out action);
+        }
+
+        /// <summary>
+        /// Looks up a player action, the kind a weapon frame runs: A_WeaponReady, A_Raise,
+        /// A_Lower, A_ReFire, A_GunFlash, A_Light0/1/2 and the stock fire routines.
+        /// </summary>
+        public static bool TryGetPlayerAction(string name,
+                                              out Action<World, Player, PlayerSpriteDef> action)
+        {
+            action = null;
+
+            if (string.IsNullOrEmpty(name))
+            {
+                return false;
+            }
+
+            var table = PlayerActionNames();
+
+            if (table.TryGetValue(name, out action))
+            {
+                return true;
+            }
+
+            return name.StartsWith("A_", StringComparison.OrdinalIgnoreCase) &&
+                   table.TryGetValue(name.Substring(2), out action);
+        }
+
+        public static IList<string> PlayerActionNameList()
+        {
+            var names = new List<string>(PlayerActionNames().Count);
+
+            foreach (var pair in PlayerActionNames())
+            {
+                names.Add("A_" + pair.Key);
+            }
+
+            names.Sort(StringComparer.OrdinalIgnoreCase);
+            return names;
+        }
+
+        private static Dictionary<string, Action<World, Player, PlayerSpriteDef>> PlayerActionNames()
+        {
+            if (playerActionNames != null)
+            {
+                return playerActionNames;
+            }
+
+            var table = new Dictionary<string, Action<World, Player, PlayerSpriteDef>>(
+                StringComparer.OrdinalIgnoreCase);
+
+            foreach (var method in typeof(PlayerActions).GetMethods())
+            {
+                if (method.ReturnType != typeof(void))
+                {
+                    continue;
+                }
+
+                var parameters = method.GetParameters();
+
+                if (parameters.Length != 3 ||
+                    parameters[0].ParameterType != typeof(World) ||
+                    parameters[1].ParameterType != typeof(Player) ||
+                    parameters[2].ParameterType != typeof(PlayerSpriteDef))
+                {
+                    continue;
+                }
+
+                var action = (Action<World, Player, PlayerSpriteDef>)Delegate.CreateDelegate(
+                    typeof(Action<World, Player, PlayerSpriteDef>), pa, method, false);
+
+                if (action != null)
+                {
+                    table[method.Name] = action;
+                }
+            }
+
+            playerActionNames = table;
+            return playerActionNames;
         }
 
         /// <summary>The names of every action this engine has, for a report.</summary>

@@ -67,6 +67,11 @@ namespace DPTDOOM
             SpriteTable.ResetToStock();
             SpriteTable.RegisterWad(wad);
 
+            // Weapon and ammo tables are per load too: the converted DECORATE names rows in
+            // both while the scripts are built, before ApplyTo runs.
+            WeaponTable.ResetToStock();
+            AmmoTable.ResetToStock();
+
             // The actor table as text, before anything else touches it.
             //
             // The order here is the whole design, and getting it backwards is silent:

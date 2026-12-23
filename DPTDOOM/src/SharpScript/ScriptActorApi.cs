@@ -167,15 +167,22 @@ namespace DPTDOOM.Scripting
                 }
 
                 Action<World, Mobj> action = null;
+                Action<World, Player, PlayerSpriteDef> playerAction = null;
                 var actionName = call.AsText(4);
 
-                if (actionName.Length > 0 && !DoomInfo.TryGetAction(actionName, out action))
+                if (actionName.Length > 0 &&
+                    !DoomInfo.TryGetAction(actionName, out action) &&
+                    !DoomInfo.TryGetPlayerAction(actionName, out playerAction))
                 {
                     // Named with the near misses listed, because "A_Jump" is a reasonable
                     // thing to write and the answer "no such action" alone does not tell a
                     // modder that this engine has no jumping.
+                    var known = new List<string>(DoomInfo.ActionNameList());
+                    known.AddRange(DoomInfo.PlayerActionNameList());
+                    known.Sort(StringComparer.OrdinalIgnoreCase);
+
                     throw call.Fail("no such action '" + actionName +
-                                    "'; this engine has: " + string.Join(", ", ToArray(DoomInfo.ActionNameList())));
+                                    "'; this engine has: " + string.Join(", ", known.ToArray()));
                 }
 
                 var nextName = call.Count > 5 ? call.AsText(5) : "";
@@ -188,7 +195,8 @@ namespace DPTDOOM.Scripting
                                     "content is loading");
                 }
 
-                DoomInfo.DefineState(number, sprite, frame, tics, action, MobjState.Null);
+                DoomInfo.DefineState(number, sprite, frame, tics, action, playerAction,
+                                     MobjState.Null);
 
                 customStates[name] = number;
 
@@ -1265,6 +1273,78 @@ namespace DPTDOOM.Scripting
                 return ScriptValue.Void;
             });
 
+            // Weapon and ammo registration. A DECORATE weapon or ammo actor has no map behaviour
+            // of its own; what it contributes is a row in WeaponTable/AmmoTable, and these calls
+            // are how the converted script writes that row.
+            host.Register("Ammo", 3, 4, call =>
+            {
+                var name = call.AsText(0);
+
+                if (string.IsNullOrEmpty(name))
+                {
+                    throw call.Fail("an ammo type needs a name");
+                }
+
+                var max = call.AsInt(1);
+                var initial = call.AsInt(2);
+                var message = call.Count > 3 ? call.AsText(3) : null;
+
+                var index = AmmoTable.Register(name, max, initial);
+                var def = AmmoTable.Get(index);
+
+                if (def != null)
+                {
+                    // Register returns an existing stock slot for a stock name. Updating the
+                    // fields here makes a mod's "Clip" redefine the stock clip rather than have
+                    // its numbers quietly ignored.
+                    def.MaxAmount = max;
+                    def.InitialAmount = initial;
+                    def.ActorType = type;
+                    def.PickupMessage = message;
+                }
+
+                return ScriptValue.FromInt(index);
+            });
+
+            host.Register("Weapon", 19, 20, call =>
+            {
+                var name = call.AsText(0);
+
+                if (string.IsNullOrEmpty(name))
+                {
+                    throw call.Fail("a weapon needs a name");
+                }
+
+                var def = new WeaponDef();
+                def.Name = name;
+                def.ActorType = call.AsInt(1);
+                def.AmmoType = ResolveWeaponAmmo(call, 2);
+                def.AmmoUse = call.AsInt(3);
+                def.AmmoGive = call.AsInt(4);
+                def.AmmoType2 = ResolveWeaponAmmo(call, 5);
+                def.AmmoUse2 = call.AsInt(6);
+                def.AmmoGive2 = call.AsInt(7);
+                def.Slot = call.AsInt(8);
+                def.SelectionOrder = call.AsInt(9);
+                def.ReadyState = ResolveWeaponState(call, 10);
+                def.UpState = ResolveWeaponState(call, 11);
+                def.DownState = ResolveWeaponState(call, 12);
+                def.AttackState = ResolveWeaponState(call, 13);
+                def.FlashState = ResolveWeaponState(call, 14);
+                def.AltFireState = ResolveWeaponState(call, 15);
+                def.AltFlashState = ResolveWeaponState(call, 16);
+                def.SelectState = ResolveWeaponState(call, 17);
+                def.DeselectState = ResolveWeaponState(call, 18);
+
+                if (call.Count > 19)
+                {
+                    def.PickupMessage = call.AsText(19);
+                }
+
+                WeaponTable.Register(def);
+                return ScriptValue.Void;
+            });
+
             // Diagnostics: the only way a script can say something is wrong, since it
             // cannot throw. Collected by the library and reported with the line.
             host.Register("Fail", 1, call =>
@@ -1494,6 +1574,51 @@ namespace DPTDOOM.Scripting
 
                 return ScriptValue.Void;
             });
+        }
+
+        /// <summary>
+        /// Resolves a weapon's ammo type by name. An empty name means "no ammo"; a name that is
+        /// not registered yet is registered empty, so a weapon declared before its ammo actor
+        /// still loads and the later Ammo(...) call fills in the numbers.
+        /// </summary>
+        private static int ResolveWeaponAmmo(ScriptCall call, int index)
+        {
+            var name = call.AsText(index);
+
+            if (string.IsNullOrEmpty(name))
+            {
+                return -1;
+            }
+
+            int ammo;
+
+            if (AmmoTable.TryGetIndex(name, out ammo))
+            {
+                return ammo;
+            }
+
+            return AmmoTable.Register(name, 0, 0);
+        }
+
+        private MobjState ResolveWeaponState(ScriptCall call, int index)
+        {
+            var name = call.AsText(index);
+
+            if (string.IsNullOrEmpty(name))
+            {
+                return MobjState.Null;
+            }
+
+            int state;
+
+            if (!ResolveState(name, out state))
+            {
+                throw call.Fail("no such state '" + name +
+                                "' for 'Weapon'; it is neither a state of this actor nor one of " +
+                                "the engine's");
+            }
+
+            return (MobjState)state;
         }
 
         private static void RegisterNumber(ScriptHost host, string name, Func<int> get, Action<int> set)
