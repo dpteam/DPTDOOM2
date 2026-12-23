@@ -237,6 +237,13 @@ powershell -NoProfile -File tools\test-launcher.ps1
   отчёт идёт `unusable texture directory`. Молчаливая подмена хуже: причину начинают искать в
   рендере, где её нет. Проверка — `AnUnusableTextureDirectoryFallsBackToTheIwads`,
   `tools/test-ademo.ps1` (428 текстур вместо 0).
+- Оружие DECORATE (`WeaponTable`, `AmmoTable`, `docs/WEAPONS.md`): таблицы — по образцу
+  `SpriteTable` — стоковые впереди, модовые в хвост, сброс в начале загрузки до скриптов.
+  Аргументы действий оружия конвертер запекает в player-sprite делегат (`WeaponAction` →
+  `DoomInfo.SetPlayerStateAction`), потому что состояние хранит действие, а не аргументы; метка
+  (`A_ReFire("FireSingle")`) ищется в момент выполнения кадра — она может быть объявлена ниже.
+  Игровые действия оружия ищутся рефлексией по методам `DoomInfo.PlayerActions` без параметров.
+  Альтернативный огонь и `Select`/`Deselect` пока не исполняются — не притворяться, что работают.
 - `A_SpawnItemEx` вычисляет числовые аргументы **во время кадра**, через функции
   SharpScript: `random()` обязан идти из мирового генератора, а не из загрузочного.
   `failchance` проверяется первым; при отмене остальные выражения не вычисляются.

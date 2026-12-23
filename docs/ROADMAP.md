@@ -1066,6 +1066,7 @@ DECORATE приходится угадывать по чужим реализа�
 - [x] 13.43. Путь камеры: ключевые кадры и свободная камера.
 - [x] 13.44. Свои имена спрайтов у модов и стойкость битого патча.
 - [x] 13.45. Каталог текстур мода не уносит текстуры IWAD.
+- [x] 13.46. DECORATE-оружие: конвертер, таблицы, состояния, действия.
 
 ### 13.1. Мышь при открытой консоли — **сделано**
 
@@ -2270,6 +2271,39 @@ directory` с честным «свои текстуры мода при это�
 
 Проверка — `AnUnusableTextureDirectoryFallsBackToTheIwads`, `tools/test-ademo.ps1` (счётчик
 текстур: 428 вместо 0, и строка отчёта).
+
+- [x] 13.46. DECORATE-оружие: конвертер, таблицы, состояния, действия - **сделано** (первый слой)
+
+Оружие мода стало обычным оружием игрока. Две таблицы по образцу `SpriteTable`:
+`WeaponTable` (стоковые 9 в старом порядке, хвост — модовые) и `AmmoTable` (4 стоковых + свои).
+`WeaponDef` хранит состояния (`Ready`, `Select`, `Deselect`, `Fire`, `Flash`, `AltFire`,
+`AltFlash`, `Raise`, `Lower`) как обычные номера состояний, плюс `AmmoType`, `AmmoUse`,
+`AmmoGive`, `Slot`, `SelectionOrder`; `AmmoDef` — `MaxAmount`, `Amount`, `ClipAmount`,
+`ActorType`. Таблицы сбрасываются в начале загрузки, до скриптов: конвертер называет оружие и
+состояния по именам.
+
+Конвертер (`DecorateConverter`): оружейные акторы (`DoomWeapon`, `Weapon`, стоковые родители,
+другое оружие), `Ammo`-акторы, свойства `Weapon.*` и `Inventory.MaxAmount/Amount/PickupMessage`;
+builtins `Ammo(...)`/`Weapon(...)`. Действия оружия ищутся через
+`DoomInfo.TryGetPlayerAction` — рефлексию по методам `DoomInfo.PlayerActions`. Аргументы
+(`A_Lower(20)`, `A_ReFire("FireSingle")`, `A_GunFlash("FlashDual")`, `A_SelectWeapon("kgPistol")`)
+конвертер запекает в player-sprite делегат (`WeaponAction(...)` → `SetPlayerStateAction`):
+состояние хранит действие, а не его аргументы. Метка ищется в момент выполнения кадра, поэтому
+`A_ReFire("FireSingle")` из первого кадра `Fire` находит метку, объявленную ниже.
+
+Рантайм: `Player` держит `Ammo`/`MaxAmmo`/`WeaponOwned` по размерам таблиц; `WeaponBehavior`
+берёт состояние и боеприпас из `WeaponDef` (для стоковых чисел — те же значения, включая 2
+патрона у супердробовика и залп BFG); выбор по слоту — по `SelectionOrder`; подбор оружия и
+патронов — по `ActorType`; сохранения — отдельная секция `DPTW` после DSG, только если мод
+что-то добавил.
+
+Чего нет и это записано в `docs/WEAPONS.md`: альтернативный огонь (`AltFire`/`AltFlash`
+разбираются, но второй кнопки огня нет), `Select`/`Deselect` не запускаются, флаги
+`A_WeaponReady` не поддерживаются, звуки оружия по имени не подключаются, `A_DropItem` нет.
+
+По `ademo1.wad`: проблем DECORATE **2296** вместо 2660 (в начале дня), неизвестных действий
+осталось одно — `A_GenericFreezeDeath`. Тесты: `DecorateWeaponTest` (5),
+`WeaponRuntimeTest` (4), полный набор **1163 пройдено, 42 пропущено**.
 
 ## Известные ограничения
 
