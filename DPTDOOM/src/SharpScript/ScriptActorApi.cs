@@ -1359,6 +1359,66 @@ namespace DPTDOOM.Scripting
             host.Register("ToInt", 1, call => ScriptValue.FromInt(call.AsInt(0)));
             host.Register("ToFixed", 1, call => ScriptValue.FromFixed(call.AsFixed(0)));
 
+            // A weapon action whose arguments are fixed while the file is read: A_Lower(20),
+            // A_ReFire("FireSingle"), A_SelectWeapon("kgPistol"). A state stores an action, not
+            // its arguments, so the script bakes them into a player-sprite delegate here.
+            host.Register("WeaponAction", 3, 3, call =>
+            {
+                var number = FrameNumber(call.AsText(0), call);
+                var kind = call.AsText(1);
+                var argument = call.AsText(2);
+
+                Action<World, Player, PlayerSpriteDef> action = null;
+
+                switch (kind)
+                {
+                    case "Lower":
+                        action = (world, player, psp) => world.WeaponBehavior.Lower(player, psp);
+                        break;
+
+                    case "Raise":
+                        action = (world, player, psp) => world.WeaponBehavior.Raise(player, psp);
+                        break;
+
+                    case "ReFire":
+                        action = (world, player, psp) => world.WeaponBehavior.ReFire(player);
+                        break;
+
+                    case "GunFlash":
+                        action = (world, player, psp) => world.WeaponBehavior.GunFlash(player);
+                        break;
+
+                    case "WeaponReady":
+                        action = (world, player, psp) => world.WeaponBehavior.WeaponReady(player, psp);
+                        break;
+
+                    case "SelectWeapon":
+                        // The weapon is looked up when the frame runs, not when the script loads:
+                        // the Weapon(...) call that registers it comes after the states, so at
+                        // load time the name is not in the table yet.
+                        action = (world, player, psp) =>
+                        {
+                            int weapon;
+
+                            if (WeaponTable.TryGetIndex(argument, out weapon) &&
+                                weapon >= 0 && weapon < player.WeaponOwned.Length &&
+                                player.WeaponOwned[weapon])
+                            {
+                                player.PendingWeapon = (WeaponType)weapon;
+                            }
+                        };
+                        break;
+                }
+
+                if (action == null)
+                {
+                    throw call.Fail("weapon action '" + kind + "' has no counterpart in this engine");
+                }
+
+                DoomInfo.SetPlayerStateAction(number, action);
+                return ScriptValue.Void;
+            });
+
             // States of the actor's own, for a mod that brings new frames.
             RegisterStates(host);
         }

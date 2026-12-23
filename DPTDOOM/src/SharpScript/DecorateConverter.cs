@@ -335,6 +335,21 @@ namespace DPTDOOM.Scripting
         /// <summary>Whether A_NoBlocking was asked to drop metadata (unsupported here).</summary>
         public bool NoBlockingDrop = true;
 
+        /// <summary>True for a player-sprite action whose arguments are baked at load time.</summary>
+        public bool HasWeaponAction;
+
+        /// <summary>
+        /// Which player action, by its script name: Lower, Raise, ReFire, GunFlash,
+        /// SelectWeapon or WeaponReady.
+        /// </summary>
+        public string WeaponAction;
+
+        /// <summary>
+        /// The argument as the script expects it: a speed as a number, a label as a frame name,
+        /// a weapon as its name, or an empty string for "the default".
+        /// </summary>
+        public string WeaponActionArg;
+
         /// <summary>True for A_SetHealth.</summary>
         public bool HasSetHealth;
 
@@ -1422,6 +1437,17 @@ namespace DPTDOOM.Scripting
                     {
                         script.Append("    NoBlocking(\"").Append(name).Append("\", ")
                               .Append(frame.NoBlockingDrop ? "true" : "false").Append(");\n");
+                    }
+
+                    if (frame.HasWeaponAction)
+                    {
+                        // The arguments of a weapon action are fixed when the file is read - a
+                        // speed, a label, a weapon name - so they are baked into an action here,
+                        // the same way A_SetHealth's expression is. An empty argument means the
+                        // action's own default.
+                        script.Append("    WeaponAction(\"").Append(name).Append("\", \"")
+                              .Append(frame.WeaponAction).Append("\", \"")
+                              .Append(frame.WeaponActionArg ?? "").Append("\");\n");
                     }
 
                     if (frame.HasSetHealth)
@@ -2996,6 +3022,42 @@ namespace DPTDOOM.Scripting
             if (string.Equals(frame.Action, "A_AlertMonsters", StringComparison.OrdinalIgnoreCase))
             {
                 ReadAlertMonsters(arguments, actor, frame, problems);
+                return;
+            }
+
+            if (string.Equals(frame.Action, "A_Lower", StringComparison.OrdinalIgnoreCase))
+            {
+                ReadWeaponAction(arguments, actor, frame, problems, "Lower");
+                return;
+            }
+
+            if (string.Equals(frame.Action, "A_Raise", StringComparison.OrdinalIgnoreCase))
+            {
+                ReadWeaponAction(arguments, actor, frame, problems, "Raise");
+                return;
+            }
+
+            if (string.Equals(frame.Action, "A_ReFire", StringComparison.OrdinalIgnoreCase))
+            {
+                ReadWeaponAction(arguments, actor, frame, problems, "ReFire");
+                return;
+            }
+
+            if (string.Equals(frame.Action, "A_GunFlash", StringComparison.OrdinalIgnoreCase))
+            {
+                ReadWeaponAction(arguments, actor, frame, problems, "GunFlash");
+                return;
+            }
+
+            if (string.Equals(frame.Action, "A_SelectWeapon", StringComparison.OrdinalIgnoreCase))
+            {
+                ReadWeaponAction(arguments, actor, frame, problems, "SelectWeapon");
+                return;
+            }
+
+            if (string.Equals(frame.Action, "A_WeaponReady", StringComparison.OrdinalIgnoreCase))
+            {
+                ReadWeaponAction(arguments, actor, frame, problems, "WeaponReady");
                 return;
             }
 
@@ -4823,6 +4885,83 @@ namespace DPTDOOM.Scripting
         }
 
         /// <summary>A_SetHealth: health is an expression, and target/tracer pointers are supported.</summary>
+        /// <summary>
+        /// A_Lower, A_Raise, A_ReFire, A_GunFlash, A_SelectWeapon and A_WeaponReady: player-sprite
+        /// actions whose arguments are fixed while the file is read.
+        ///
+        /// The frame's action name is cleared and a WeaponAction call is emitted instead, because
+        /// a state stores an action, not its arguments: the script bakes the speed, the label or
+        /// the weapon name into a delegate, the same way A_SetHealth's expression is baked. An
+        /// empty argument means the action's own default.
+        /// </summary>
+        private static void ReadWeaponAction(List<List<Token>> arguments, DecorateActor actor,
+                                             StateFrame frame, IList<string> problems, string kind)
+        {
+            frame.Action = "";
+            frame.HasWeaponAction = true;
+            frame.WeaponAction = kind;
+            frame.WeaponActionArg = "";
+
+            var hasArgument = arguments.Count > 0 && arguments[0].Count > 0;
+
+            switch (kind)
+            {
+                case "Lower":
+                case "Raise":
+                    if (hasArgument)
+                    {
+                        var text = JoinTokens(arguments[0]).Replace(" ", "");
+                        int speed;
+
+                        if (int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out speed) &&
+                            speed > 0)
+                        {
+                            frame.WeaponActionArg = speed.ToString(CultureInfo.InvariantCulture);
+                        }
+                        else
+                        {
+                            problems.Add(actor.Name + " line " + frame.Line + ": 'A_" + kind +
+                                         "' needs a speed as a whole number, so the weapon uses its own (6)");
+                        }
+                    }
+                    break;
+
+                case "ReFire":
+                case "GunFlash":
+                    if (hasArgument)
+                    {
+                        var label = JoinTokens(arguments[0]);
+
+                        // A label names the weapon's own chain; the script knows states by frame
+                        // name ("FireSingle#1"), and an engine state name passes through as it is.
+                        frame.WeaponActionArg = HasChain(actor, label) ? FrameName(label, 1) : label;
+                    }
+                    break;
+
+                case "SelectWeapon":
+                    if (hasArgument)
+                    {
+                        frame.WeaponActionArg = JoinTokens(arguments[0]);
+                    }
+                    else
+                    {
+                        problems.Add(actor.Name + " line " + frame.Line +
+                                     ": 'A_SelectWeapon' needs a weapon name, so the frame does nothing");
+                        frame.HasWeaponAction = false;
+                    }
+                    break;
+
+                case "WeaponReady":
+                    if (hasArgument)
+                    {
+                        problems.Add(actor.Name + " line " + frame.Line + ": 'A_WeaponReady' flags '" +
+                                     JoinTokens(arguments[0]) +
+                                     "' have no counterpart here; the weapon is ready as usual");
+                    }
+                    break;
+            }
+        }
+
         private static void ReadSetHealth(List<List<Token>> arguments, DecorateActor actor,
                                           StateFrame frame, IList<string> problems)
         {

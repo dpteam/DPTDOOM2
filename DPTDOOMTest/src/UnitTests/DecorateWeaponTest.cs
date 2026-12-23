@@ -46,6 +46,51 @@ namespace DPTDOOMTest.UnitTests
         }
 
         [TestMethod]
+        public void WeaponActionArgumentsAreBakedIntoTheState()
+        {
+            // A_Lower(20), A_ReFire("Fire"), A_SelectWeapon("kgPistol"): a state stores an
+            // action, not its arguments, so the converter bakes them into a player-sprite
+            // delegate. The frame must not fall through to "takes no arguments ... ignored".
+            var problems = new List<string>();
+
+            var script = DecorateConverter.Convert(
+                "ACTOR kgPistol : DoomWeapon 5010\n" +
+                "{\n" +
+                "  States\n" +
+                "  {\n" +
+                "  Ready:\n" +
+                "    PISG A 1 A_Lower(20)\n" +
+                "    Loop\n" +
+                "  Fire:\n" +
+                "    PISG A 4 A_ReFire(\"Fire\")\n" +
+                "    PISG A 4 A_GunFlash\n" +
+                "    PISG A 4 A_SelectWeapon(\"kgPistol\")\n" +
+                "    Goto Ready\n" +
+                "  }\n" +
+                "}", DoomInfo.MobjInfos, problems);
+
+            var joined = string.Join("; ", problems.ToArray());
+
+            Assert.IsFalse(joined.Contains("takes no arguments"), joined);
+            Assert.IsFalse(joined.Contains("no such action"), joined);
+            StringAssert.Contains(script, "WeaponAction(");
+
+            Apply(script);
+
+            int index;
+            Assert.IsTrue(WeaponTable.TryGetIndex("kgPistol", out index));
+
+            var weapon = WeaponTable.Get(index);
+
+            Assert.AreNotEqual(MobjState.Null, weapon.ReadyState);
+
+            var ready = DoomInfo.States[(int)weapon.ReadyState];
+
+            Assert.IsNotNull(ready.PlayerAction,
+                "A_Lower(20) baked a player action into the ready state");
+        }
+
+        [TestMethod]
         public void AWeaponActorIsRegisteredWithItsStatesAndAmmo()
         {
             var problems = new List<string>();

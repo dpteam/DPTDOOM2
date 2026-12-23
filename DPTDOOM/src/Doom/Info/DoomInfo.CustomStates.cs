@@ -268,6 +268,30 @@ namespace DPTDOOM
         }
 
         /// <summary>
+        /// Replaces what a player-sprite state does when it runs, the way <see cref="SetStateAction"/>
+        /// does for a map object.
+        ///
+        /// A weapon frame runs on the player sprite, so its action has the
+        /// (world, player, psprite) signature. DECORATE's weapon actions carry arguments -
+        /// <c>A_Lower(20)</c>, <c>A_ReFire("FireSingle")</c>, <c>A_SelectWeapon("kgPistol")</c> -
+        /// which the generated script bakes into a delegate here, because a state table stores
+        /// only an action, not its arguments.
+        /// </summary>
+        public static bool SetPlayerStateAction(int number,
+                                                 Action<World, Player, PlayerSpriteDef> action)
+        {
+            var table = States;
+
+            if (number < CustomStateFirst || number >= table.Length)
+            {
+                return false;
+            }
+
+            table[number].PlayerAction = action;
+            return true;
+        }
+
+        /// <summary>
         /// Gives a state a **conditional** jump: leave for the target when the question is true.
         ///
         /// The chance is reset to nothing, because the two forms are different instructions and a
