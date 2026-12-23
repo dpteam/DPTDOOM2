@@ -268,6 +268,27 @@ namespace DPTDOOM
         }
 
         /// <summary>
+        /// Replaces what a **player** state (a weapon's frame) does when it runs.
+        ///
+        /// The counterpart of <see cref="SetStateAction"/> for frames a mod runs as its weapon:
+        /// a name like A_SelectWeapon is resolved once the file has been read, and the converter
+        /// closes over it here the same way SetStateAction closes over a sound.
+        /// </summary>
+        public static bool SetPlayerStateAction(int number,
+                                                Action<World, Player, PlayerSpriteDef> action)
+        {
+            var table = States;
+
+            if (number < CustomStateFirst || number >= table.Length)
+            {
+                return false;
+            }
+
+            table[number].PlayerAction = action;
+            return true;
+        }
+
+        /// <summary>
         /// Gives a state a **conditional** jump: leave for the target when the question is true.
         ///
         /// The chance is reset to nothing, because the two forms are different instructions and a

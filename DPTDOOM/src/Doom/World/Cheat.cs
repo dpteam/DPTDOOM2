@@ -250,7 +250,7 @@ namespace DPTDOOM
             var player = world.ConsolePlayer;
             if (world.Options.GameMode == GameMode.Commercial)
             {
-                for (var i = 0; i < (int)WeaponType.Count; i++)
+                for (var i = 0; i < player.WeaponOwned.Length; i++)
                 {
                     player.WeaponOwned[i] = true;
                 }
@@ -267,13 +267,20 @@ namespace DPTDOOM
                     player.WeaponOwned[(int)WeaponType.Plasma] = true;
                     player.WeaponOwned[(int)WeaponType.Bfg] = true;
                 }
+
+                // A mod's own weapons have no stock deathmatch rules; giving them all is friendlier
+                // than leaving the tail empty. The stock prefix above is unchanged.
+                for (var i = (int)WeaponType.Count; i < player.WeaponOwned.Length; i++)
+                {
+                    player.WeaponOwned[i] = true;
+                }
             }
 
             player.Backpack = true;
-            for (var i = 0; i < (int)AmmoType.Count; i++)
+            for (var i = 0; i < player.Ammo.Length; i++)
             {
-                player.MaxAmmo[i] = 2 * DoomInfo.AmmoInfos.Max[i];
-                player.Ammo[i] = 2 * DoomInfo.AmmoInfos.Max[i];
+                player.MaxAmmo[i] = 2 * AmmoTable.MaxOf(i);
+                player.Ammo[i] = 2 * AmmoTable.MaxOf(i);
             }
         }
 

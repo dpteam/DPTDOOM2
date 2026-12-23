@@ -50,7 +50,7 @@ namespace DPTDOOM
 
             public void ReFire(World world, Player player, PlayerSpriteDef psp)
             {
-                world.WeaponBehavior.ReFire(player);
+                world.WeaponBehavior.ReFire(player, psp, MobjState.Null);
             }
 
             public void FirePistol(World world, Player player, PlayerSpriteDef psp)
@@ -105,7 +105,15 @@ namespace DPTDOOM
 
             public void GunFlash(World world, Player player, PlayerSpriteDef psp)
             {
-                world.WeaponBehavior.GunFlash(player);
+                world.WeaponBehavior.GunFlash(player, psp, MobjState.Null);
+            }
+
+            public void SelectWeapon(World world, Player player, PlayerSpriteDef psp)
+            {
+                // The reflection table gives a player sprite, not the name a mod wrote, so the
+                // real selection is made by SetPlayerStateAction closing over the weapon name;
+                // this entry is what "A_SelectWeapon" alone means outside a script.
+                world.WeaponBehavior.SelectWeapon(player, "");
             }
 
             public void FireMissile(World world, Player player, PlayerSpriteDef psp)

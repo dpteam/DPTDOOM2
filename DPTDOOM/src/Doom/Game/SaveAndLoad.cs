@@ -131,11 +131,71 @@ namespace DPTDOOM
                 // loads with empty counters, and an older tool reading this one stops at 0x1d.
                 var items = BuildItemBlock(game.World);
 
+                // The custom weapon/ammo arrays also go after the marker, for the same reason.
+                // The fixed player block inside the DSG keeps storing only the nine stock weapons
+                // and four stock ammo, so older saves (and the DSG part of a modded save) mean
+                // what they always meant and a save made without a mod has no section at all.
+                var extras = BuildWeaponAmmoBlock(game.World);
+
                 using (var writer = new FileStream(path, FileMode.Create, FileAccess.Write))
                 {
                     writer.Write(data, 0, ptr);
                     writer.Write(items, 0, items.Length);
+                    writer.Write(extras, 0, extras.Length);
                 }
+            }
+
+            /// <summary>
+            /// The custom weapon/ammo section: the full three player arrays, per player, in the
+            /// order ArchivePlayers used. Built only when a mod added anything past the stock
+            /// nine weapons or four ammo types - a vanilla save stays byte-for-byte what it was.
+            /// </summary>
+            private static byte[] BuildWeaponAmmoBlock(World world)
+            {
+                if (WeaponTable.Count <= (int)WeaponType.Count &&
+                    AmmoTable.Count <= (int)AmmoType.Count)
+                {
+                    return new byte[0];
+                }
+
+                var stream = new MemoryStream();
+                var writer = new BinaryWriter(stream);
+
+                writer.Write(new byte[] { (byte)'D', (byte)'P', (byte)'T', (byte)'W' });
+                writer.Write((byte)1);
+
+                var players = world.Options.Players;
+
+                for (var i = 0; i < Player.MaxPlayerCount; i++)
+                {
+                    var player = players[i];
+
+                    if (!player.InGame)
+                    {
+                        continue;
+                    }
+
+                    writer.Write(player.WeaponOwned.Length);
+                    for (var j = 0; j < player.WeaponOwned.Length; j++)
+                    {
+                        writer.Write(player.WeaponOwned[j] ? (byte)1 : (byte)0);
+                    }
+
+                    writer.Write(player.Ammo.Length);
+                    for (var j = 0; j < player.Ammo.Length; j++)
+                    {
+                        writer.Write(player.Ammo[j]);
+                    }
+
+                    writer.Write(player.MaxAmmo.Length);
+                    for (var j = 0; j < player.MaxAmmo.Length; j++)
+                    {
+                        writer.Write(player.MaxAmmo[j]);
+                    }
+                }
+
+                writer.Flush();
+                return stream.ToArray();
             }
 
             /// <summary>
@@ -711,6 +771,7 @@ namespace DPTDOOM
 
                 ptr++;
                 ReadItemBlock(game.World);
+                ReadWeaponAmmoBlock(game.World);
 
                 game.World.LevelTime = levelTime;
 
@@ -966,6 +1027,150 @@ namespace DPTDOOM
                         }
                     }
                 }
+            }
+
+            /// <summary>
+            /// The custom weapon/ammo section written by <see cref="SaveGame"/> after the item
+            /// block. Absent on any save made without a mod, and read leniently: a modded save
+            /// loaded without its mod keeps the stock prefix that the fixed player block already
+            /// holds and ignores the rest of the section.
+            /// </summary>
+            private void ReadWeaponAmmoBlock(World world)
+            {
+                if (ptr + 9 > data.Length)
+                {
+                    return;
+                }
+
+                if (data[ptr] != 'D' || data[ptr + 1] != 'P' ||
+                    data[ptr + 2] != 'T' || data[ptr + 3] != 'W')
+                {
+                    return;
+                }
+
+                var start = ptr;
+                ptr += 4;
+
+                var version = data[ptr++];
+
+                if (version != 1)
+                {
+                    ptr = start;
+                    ConsoleUi.Warn("save weapons: section version " + version +
+                                   " is not known, so a mod's weapons and ammo are not restored");
+                    return;
+                }
+
+                var players = world.Options.Players;
+
+                for (var i = 0; i < Player.MaxPlayerCount; i++)
+                {
+                    var player = players[i];
+
+                    if (!player.InGame)
+                    {
+                        continue;
+                    }
+
+                    int weaponCount;
+
+                    if (!ReadCount(out weaponCount))
+                    {
+                        return;
+                    }
+
+                    for (var j = 0; j < weaponCount && j < player.WeaponOwned.Length; j++)
+                    {
+                        if (ptr >= data.Length)
+                        {
+                            CutShort();
+                            return;
+                        }
+
+                        player.WeaponOwned[j] = data[ptr++] != 0;
+                    }
+
+                    if (weaponCount > player.WeaponOwned.Length)
+                    {
+                        ptr += weaponCount - player.WeaponOwned.Length;
+                    }
+
+                    int ammoCount;
+
+                    if (!ReadCount(out ammoCount))
+                    {
+                        return;
+                    }
+
+                    for (var j = 0; j < ammoCount && j < player.Ammo.Length; j++)
+                    {
+                        if (ptr + 4 > data.Length)
+                        {
+                            CutShort();
+                            return;
+                        }
+
+                        player.Ammo[j] = BitConverter.ToInt32(data, ptr);
+                        ptr += 4;
+                    }
+
+                    if (ammoCount > player.Ammo.Length)
+                    {
+                        ptr += (ammoCount - player.Ammo.Length) * 4;
+                    }
+
+                    int maxAmmoCount;
+
+                    if (!ReadCount(out maxAmmoCount))
+                    {
+                        return;
+                    }
+
+                    for (var j = 0; j < maxAmmoCount && j < player.MaxAmmo.Length; j++)
+                    {
+                        if (ptr + 4 > data.Length)
+                        {
+                            CutShort();
+                            return;
+                        }
+
+                        player.MaxAmmo[j] = BitConverter.ToInt32(data, ptr);
+                        ptr += 4;
+                    }
+
+                    if (maxAmmoCount > player.MaxAmmo.Length)
+                    {
+                        ptr += (maxAmmoCount - player.MaxAmmo.Length) * 4;
+                    }
+                }
+            }
+
+            private bool ReadCount(out int count)
+            {
+                if (ptr + 4 > data.Length)
+                {
+                    CutShort();
+                    count = 0;
+                    return false;
+                }
+
+                count = BitConverter.ToInt32(data, ptr);
+                ptr += 4;
+
+                if (count < 0)
+                {
+                    ConsoleUi.Warn("save weapons: a negative array length, so the section is ignored");
+                    count = 0;
+                    return false;
+                }
+
+                return true;
+            }
+
+            private void CutShort()
+            {
+                ConsoleUi.Warn("save weapons: the section is cut short, so the rest of a mod's " +
+                               "weapons and ammo are not restored");
             }
 
             private void UnArchiveSpecials(World world)

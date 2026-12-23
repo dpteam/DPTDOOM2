@@ -134,14 +134,28 @@ namespace DPTDOOM
                 // Not in the middle of an attack.
                 var newWeapon = (cmd.Buttons & TicCmdButtons.WeaponMask) >> TicCmdButtons.WeaponShift;
 
-                if (newWeapon == (int)WeaponType.Fist &&
+                // A mod's own weapon lives in the same slot: press the digit and get the owned
+                // weapon with the highest SelectionOrder, exactly how ZDoom picks "the best gun
+                // in the slot". A vanilla run owns nothing past the stock nine, so this walks
+                // an empty tail and changes nothing.
+                var custom = ChooseCustomWeapon(player, newWeapon + 1);
+
+                if (custom >= 0)
+                {
+                    if (custom != (int)player.ReadyWeapon)
+                    {
+                        player.PendingWeapon = (WeaponType)custom;
+                    }
+                }
+                else if (newWeapon == (int)WeaponType.Fist &&
                     player.WeaponOwned[(int)WeaponType.Chainsaw] &&
                     !(player.ReadyWeapon == WeaponType.Chainsaw && player.Powers[(int)PowerType.Strength] != 0))
                 {
                     newWeapon = (int)WeaponType.Chainsaw;
                 }
 
-                if ((world.Options.GameMode == GameMode.Commercial) &&
+                if (custom < 0 &&
+                    (world.Options.GameMode == GameMode.Commercial) &&
                     newWeapon == (int)WeaponType.Shotgun &&
                     player.WeaponOwned[(int)WeaponType.SuperShotgun] &&
                     player.ReadyWeapon != WeaponType.SuperShotgun)
@@ -149,7 +163,8 @@ namespace DPTDOOM
                     newWeapon = (int)WeaponType.SuperShotgun;
                 }
 
-                if (player.WeaponOwned[newWeapon] &&
+                if (custom < 0 &&
+                    player.WeaponOwned[newWeapon] &&
                     newWeapon != (int)player.ReadyWeapon)
                 {
                     // Do not go to plasma or BFG in shareware, even if cheated.
@@ -617,12 +632,49 @@ namespace DPTDOOM
                 world.StartSound(player.Mobj, Sfx.SAWUP, SfxType.Weapon);
             }
 
-            var newState = DoomInfo.WeaponInfos[(int)player.PendingWeapon].UpState;
+            var def = WeaponTable.Get((int)player.PendingWeapon);
+            var newState = def != null ? def.UpState : MobjState.Null;
 
             player.PendingWeapon = WeaponType.NoChange;
             player.PlayerSprites[(int)PlayerSprite.Weapon].Sy = WeaponBehavior.WeaponBottom;
 
             SetPlayerSprite(player, PlayerSprite.Weapon, newState);
+        }
+
+        /// <summary>
+        /// The owned mod weapon in <paramref name="slot"/> with the highest SelectionOrder, or -1.
+        ///
+        /// Only weapons past the stock nine are considered, so a vanilla run (which owns none)
+        /// keeps the stock slot logic untouched; a mod's weapon in a slot is preferred over the
+        /// stock one the moment it exists.
+        /// </summary>
+        private static int ChooseCustomWeapon(Player player, int slot)
+        {
+            var best = -1;
+            var bestOrder = int.MinValue;
+
+            for (var i = (int)WeaponType.Count; i < WeaponTable.Count; i++)
+            {
+                var def = WeaponTable.Get(i);
+
+                if (def == null || def.Slot != slot)
+                {
+                    continue;
+                }
+
+                if (!player.WeaponOwned[i])
+                {
+                    continue;
+                }
+
+                if (def.SelectionOrder > bestOrder)
+                {
+                    best = i;
+                    bestOrder = def.SelectionOrder;
+                }
+            }
+
+            return best;
         }
 
         /// <summary>
@@ -706,10 +758,11 @@ namespace DPTDOOM
         /// </summary>
         public void DropWeapon(Player player)
         {
+            var def = WeaponTable.Get((int)player.ReadyWeapon);
             SetPlayerSprite(
                 player,
                 PlayerSprite.Weapon,
-                DoomInfo.WeaponInfos[(int)player.ReadyWeapon].DownState);
+                def != null ? def.DownState : MobjState.Null);
         }
 
 
