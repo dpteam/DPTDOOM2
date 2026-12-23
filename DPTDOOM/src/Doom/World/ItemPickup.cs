@@ -34,6 +34,10 @@ namespace DPTDOOM
         /// <summary>
         /// Give the player the ammo.
         /// </summary>
+        /// <param name="ammo">
+        /// The ammo as an index into <see cref="AmmoTable"/>: a stock <see cref="AmmoType"/>
+        /// or a mod's own type, both cast to the value type.
+        /// </param>
         /// <param name="amount">
         /// The number of clip loads, not the individual count (0 = 1/2 clip).
         /// </param>
@@ -42,28 +46,35 @@ namespace DPTDOOM
         /// </returns>
         public bool GiveAmmo(Player player, AmmoType ammo, int amount)
         {
-            if (ammo == AmmoType.NoAmmo)
+            var ammoIndex = (int)ammo;
+
+            // NoAmmo (the value past the enum) is not an ammo type, and an out-of-range index
+            // is ammo this load does not have; both mean "nothing to give" rather than a throw.
+            if (ammoIndex < 0 || ammoIndex >= player.MaxAmmo.Length)
             {
                 return false;
             }
 
-            if (ammo < 0 || (int)ammo > (int)AmmoType.Count)
+            if (player.Ammo[ammoIndex] == player.MaxAmmo[ammoIndex])
             {
-                throw new Exception("Bad ammo type: " + ammo);
+                return false;
             }
 
-            if (player.Ammo[(int)ammo] == player.MaxAmmo[(int)ammo])
+            var def = AmmoTable.Get(ammoIndex);
+            var clip = def != null ? def.ClipAmount : 0;
+
+            if (clip <= 0)
             {
                 return false;
             }
 
             if (amount != 0)
             {
-                amount *= DoomInfo.AmmoInfos.Clip[(int)ammo];
+                amount *= clip;
             }
             else
             {
-                amount = DoomInfo.AmmoInfos.Clip[(int)ammo] / 2;
+                amount = clip / 2;
             }
 
             if (world.Options.Skill == GameSkill.Baby ||
@@ -73,12 +84,12 @@ namespace DPTDOOM
                 amount <<= 1;
             }
 
-            var oldammo = player.Ammo[(int)ammo];
-            player.Ammo[(int)ammo] += amount;
+            var oldammo = player.Ammo[ammoIndex];
+            player.Ammo[ammoIndex] += amount;
 
-            if (player.Ammo[(int)ammo] > player.MaxAmmo[(int)ammo])
+            if (player.Ammo[ammoIndex] > player.MaxAmmo[ammoIndex])
             {
-                player.Ammo[(int)ammo] = player.MaxAmmo[(int)ammo];
+                player.Ammo[ammoIndex] = player.MaxAmmo[ammoIndex];
             }
 
             // If non zero ammo, don't change up weapons, player was lower on purpose.
@@ -89,7 +100,8 @@ namespace DPTDOOM
 
             // We were down to zero, so select a new weapon.
             // Preferences are not user selectable.
-            switch (ammo)
+            // A mod's own ammo has no stock preference, which is the default case below.
+            switch ((AmmoType)ammoIndex)
             {
                 case AmmoType.Clip:
                     if (player.ReadyWeapon == WeaponType.Fist)
@@ -163,24 +175,35 @@ namespace DPTDOOM
         /// </param>
         public bool GiveWeapon(Player player, WeaponType weapon, bool dropped)
         {
+            var weaponIndex = (int)weapon;
+
+            if (weaponIndex < 0 || weaponIndex >= player.WeaponOwned.Length)
+            {
+                // A weapon number this load does not have; nothing to give.
+                return false;
+            }
+
+            var def = WeaponTable.Get(weaponIndex);
+            var ammoIndex = def == null ? -1 : def.AmmoType;
+
             if (world.Options.NetGame && (world.Options.Deathmatch != 2) && !dropped)
             {
                 // Leave placed weapons forever on net games.
-                if (player.WeaponOwned[(int)weapon])
+                if (player.WeaponOwned[weaponIndex])
                 {
                     return false;
                 }
 
                 player.BonusCount += bonusAdd;
-                player.WeaponOwned[(int)weapon] = true;
+                player.WeaponOwned[weaponIndex] = true;
 
                 if (world.Options.Deathmatch != 0)
                 {
-                    GiveAmmo(player, DoomInfo.WeaponInfos[(int)weapon].Ammo, 5);
+                    GiveAmmo(player, (AmmoType)ammoIndex, 5);
                 }
                 else
                 {
-                    GiveAmmo(player, DoomInfo.WeaponInfos[(int)weapon].Ammo, 2);
+                    GiveAmmo(player, (AmmoType)ammoIndex, 2);
                 }
 
                 player.PendingWeapon = weapon;
@@ -194,16 +217,16 @@ namespace DPTDOOM
             }
 
             bool gaveAmmo;
-            if (DoomInfo.WeaponInfos[(int)weapon].Ammo != AmmoType.NoAmmo)
+            if (ammoIndex >= 0)
             {
                 // Give one clip with a dropped weapon, two clips with a found weapon.
                 if (dropped)
                 {
-                    gaveAmmo = GiveAmmo(player, DoomInfo.WeaponInfos[(int)weapon].Ammo, 1);
+                    gaveAmmo = GiveAmmo(player, (AmmoType)ammoIndex, 1);
                 }
                 else
                 {
-                    gaveAmmo = GiveAmmo(player, DoomInfo.WeaponInfos[(int)weapon].Ammo, 2);
+                    gaveAmmo = GiveAmmo(player, (AmmoType)ammoIndex, 2);
                 }
             }
             else
@@ -212,14 +235,14 @@ namespace DPTDOOM
             }
 
             bool gaveWeapon;
-            if (player.WeaponOwned[(int)weapon])
+            if (player.WeaponOwned[weaponIndex])
             {
                 gaveWeapon = false;
             }
             else
             {
                 gaveWeapon = true;
-                player.WeaponOwned[(int)weapon] = true;
+                player.WeaponOwned[weaponIndex] = true;
                 player.PendingWeapon = weapon;
             }
 
@@ -387,6 +410,59 @@ namespace DPTDOOM
 
 
         /// <summary>
+        /// Handles a pickup that is a mod's weapon or ammo, by its actor type.
+        ///
+        /// Returns 1 when the item was given and should be removed, 0 when it is a known custom
+        /// item but the player already has all of it (so it stays), and -1 when the actor is not
+        /// a custom weapon or ammo at all (so the caller falls through to the sprite switch).
+        /// </summary>
+        private int TryGiveCustom(Player player, Mobj special, out Sfx sound)
+        {
+            sound = Sfx.ITEMUP;
+
+            for (var i = (int)WeaponType.Count; i < WeaponTable.Count; i++)
+            {
+                var def = WeaponTable.Get(i);
+
+                if (def == null || def.ActorType < 0 || special.Type != (MobjType)def.ActorType)
+                {
+                    continue;
+                }
+
+                var gave = GiveWeapon(player, (WeaponType)i, (special.Flags & MobjFlags.Dropped) != 0);
+
+                if (gave && def.PickupMessage != null && def.PickupMessage.Length > 0)
+                {
+                    player.SendMessage(def.PickupMessage);
+                }
+
+                sound = Sfx.WPNUP;
+                return gave ? 1 : 0;
+            }
+
+            for (var i = (int)AmmoType.Count; i < AmmoTable.Count; i++)
+            {
+                var def = AmmoTable.Get(i);
+
+                if (def == null || def.ActorType < 0 || special.Type != (MobjType)def.ActorType)
+                {
+                    continue;
+                }
+
+                var gave = GiveAmmo(player, (AmmoType)i, 1);
+
+                if (gave && def.PickupMessage != null && def.PickupMessage.Length > 0)
+                {
+                    player.SendMessage(def.PickupMessage);
+                }
+
+                return gave ? 1 : 0;
+            }
+
+            return -1;
+        }
+
+        /// <summary>
         /// Check for item pickup.
         /// </summary>
         public void TouchSpecialThing(Mobj special, Mobj toucher)
@@ -406,6 +482,35 @@ namespace DPTDOOM
             // Can happen with a sliding player corpse.
             if (toucher.Health <= 0)
             {
+                return;
+            }
+
+            // A mod's own weapon or ammo is identified by the actor it is, not by a sprite rule:
+            // the DECORATE class name is what the WeaponTable and AmmoTable are keyed on, and the
+            // map object's type is that name resolved to a number. Anything that matches is
+            // handled here - the sprite switch below is only for the vanilla items, and a custom
+            // item the player already has stays in the world instead of falling into "unknown".
+            var customResult = TryGiveCustom(player, special, out sound);
+
+            if (customResult >= 0)
+            {
+                if (customResult == 1)
+                {
+                    if ((special.Flags & MobjFlags.CountItem) != 0)
+                    {
+                        player.ItemCount++;
+                    }
+
+                    world.ThingAllocation.RemoveMobj(special);
+
+                    player.BonusCount += bonusAdd;
+
+                    if (player == world.ConsolePlayer)
+                    {
+                        world.StartSound(player.Mobj, sound, SfxType.Misc);
+                    }
+                }
+
                 return;
             }
 

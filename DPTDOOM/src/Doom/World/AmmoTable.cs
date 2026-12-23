@@ -30,6 +30,13 @@ namespace DPTDOOM
         /// <summary>What the pickup says, or null to say nothing new.</summary>
         public string PickupMessage;
 
+        /// <summary>
+        /// How much a single pickup gives, one "box" if you will. The stock game keeps this in
+        /// <see cref="DoomInfo.AmmoInfos.Clip"/>; a mod's ammo has no vanilla figure, so the
+        /// same number lives here and defaults to one for the converter that never sets it.
+        /// </summary>
+        public int ClipAmount = 1;
+
         public AmmoDef(string name, int maxAmount, int initialAmount)
         {
             Name = name;
@@ -80,6 +87,12 @@ namespace DPTDOOM
             Register("Shell", DoomInfo.AmmoInfos.Max[(int)AmmoType.Shell], 0);
             Register("Cell", DoomInfo.AmmoInfos.Max[(int)AmmoType.Cell], 0);
             Register("RocketAmmo", DoomInfo.AmmoInfos.Max[(int)AmmoType.Missile], 0);
+
+            // Stock pickup sizes, so GiveAmmo asks the table the same question for every type.
+            for (var i = 0; i < (int)AmmoType.Count; i++)
+            {
+                defs[i].ClipAmount = DoomInfo.AmmoInfos.Clip[i];
+            }
 
             // ZDoom also answers to "Missile" for the rocket ammo class name.
             indices["Missile"] = (int)AmmoType.Missile;

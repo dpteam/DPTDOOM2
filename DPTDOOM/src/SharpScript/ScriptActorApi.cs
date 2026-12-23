@@ -14,6 +14,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 
 namespace DPTDOOM.Scripting
 {
@@ -1373,19 +1374,44 @@ namespace DPTDOOM.Scripting
                 switch (kind)
                 {
                     case "Lower":
-                        action = (world, player, psp) => world.WeaponBehavior.Lower(player, psp);
-                        break;
-
                     case "Raise":
-                        action = (world, player, psp) => world.WeaponBehavior.Raise(player, psp);
+                        {
+                            int speed = 6;
+
+                            if (!string.IsNullOrEmpty(argument))
+                            {
+                                int.TryParse(argument, NumberStyles.Integer,
+                                             CultureInfo.InvariantCulture, out speed);
+
+                                if (speed <= 0)
+                                {
+                                    speed = 6;
+                                }
+                            }
+
+                            var fixedSpeed = speed;
+
+                            if (kind == "Raise")
+                            {
+                                action = (world, player, psp) =>
+                                    world.WeaponBehavior.Raise(player, psp, fixedSpeed);
+                            }
+                            else
+                            {
+                                action = (world, player, psp) =>
+                                    world.WeaponBehavior.Lower(player, psp, fixedSpeed);
+                            }
+                        }
                         break;
 
                     case "ReFire":
-                        action = (world, player, psp) => world.WeaponBehavior.ReFire(player);
+                        action = (world, player, psp) =>
+                            world.WeaponBehavior.ReFire(player, psp, LabelState(customStates, argument));
                         break;
 
                     case "GunFlash":
-                        action = (world, player, psp) => world.WeaponBehavior.GunFlash(player);
+                        action = (world, player, psp) =>
+                            world.WeaponBehavior.GunFlash(player, psp, LabelState(customStates, argument));
                         break;
 
                     case "WeaponReady":
@@ -1679,6 +1705,39 @@ namespace DPTDOOM.Scripting
             }
 
             return (MobjState)state;
+        }
+
+        /// <summary>
+        /// The state a weapon action's label names: one of the actor's own frames ("FireSingle#1")
+        /// or an engine state name such as "Ready".
+        ///
+        /// An empty label is the action's own default (MobjState.Null). An unknown label also
+        /// gives Null rather than a failure: the converter reports unknown labels while reading
+        /// the file, and a weapon whose frame throws at play time is worse than one that refires
+        /// the usual way.
+        /// </summary>
+        private static MobjState LabelState(Dictionary<string, int> customStates, string label)
+        {
+            if (string.IsNullOrEmpty(label))
+            {
+                return MobjState.Null;
+            }
+
+            int number;
+
+            if (customStates != null && customStates.TryGetValue(label, out number))
+            {
+                return (MobjState)number;
+            }
+
+            MobjState engine;
+
+            if (TryParseState(label, out engine))
+            {
+                return engine;
+            }
+
+            return MobjState.Null;
         }
 
         private static void RegisterNumber(ScriptHost host, string name, Func<int> get, Action<int> set)

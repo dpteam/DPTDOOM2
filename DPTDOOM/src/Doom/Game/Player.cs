@@ -142,9 +142,9 @@ namespace DPTDOOM
 
             frags = new int[MaxPlayerCount];
 
-            weaponOwned = new bool[(int)WeaponType.Count];
-            ammo = new int[(int)AmmoType.Count];
-            maxAmmo = new int[(int)AmmoType.Count];
+            weaponOwned = new bool[WeaponTable.Count];
+            ammo = new int[AmmoTable.Count];
+            maxAmmo = new int[AmmoTable.Count];
 
             playerSprites = new PlayerSpriteDef[(int)PlayerSprite.Count];
             for (var i = 0; i < playerSprites.Length; i++)
@@ -248,9 +248,9 @@ namespace DPTDOOM
             weaponOwned[(int)WeaponType.Fist] = true;
             weaponOwned[(int)WeaponType.Pistol] = true;
             ammo[(int)AmmoType.Clip] = DoomInfo.DeHackEdConst.InitialBullets;
-            for (var i = 0; i < (int)AmmoType.Count; i++)
+            for (var i = 0; i < AmmoTable.Count; i++)
             {
-                maxAmmo[i] = DoomInfo.AmmoInfos.Max[i];
+                maxAmmo[i] = AmmoTable.MaxOf(i);
             }
 
             // Don't do anything immediately.

@@ -226,10 +226,12 @@ namespace DPTDOOM.Video
                     scale);
             }
 
-            if (DoomInfo.WeaponInfos[(int)player.ReadyWeapon].Ammo != AmmoType.NoAmmo)
+            var weaponDef = WeaponTable.Get((int)player.ReadyWeapon);
+
+            if (weaponDef != null && weaponDef.AmmoType >= 0 &&
+                weaponDef.AmmoType < player.Ammo.Length)
             {
-                var num = player.Ammo[(int)DoomInfo.WeaponInfos[(int)player.ReadyWeapon].Ammo];
-                DrawNumber(ready, num);
+                DrawNumber(ready, player.Ammo[weaponDef.AmmoType]);
             }
 
             DrawPercent(health, player.Health);

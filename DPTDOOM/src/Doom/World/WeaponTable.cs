@@ -107,7 +107,7 @@ namespace DPTDOOM
                 def.Name = StockName(i);
                 def.ActorType = -1;
                 def.AmmoType = (int)info.Ammo < (int)AmmoType.Count ? (int)info.Ammo : -1;
-                def.AmmoUse = info.Ammo == AmmoType.NoAmmo ? 0 : 1;
+                def.AmmoUse = StockAmmoUse(i, info);
                 def.AmmoGive = 0;
                 def.Slot = StockSlot(i);
                 def.SelectionOrder = 0;
@@ -155,6 +155,32 @@ namespace DPTDOOM
                 case WeaponType.Bfg: return 7;
                 default: return -1;
             }
+        }
+
+        /// <summary>
+        /// How much a stock weapon spends per shot. Two of the nine do not spend one: the
+        /// super shotgun fires two shells and the BFG fires a whole salvo of cells. The
+        /// table stores the real number so the runtime can ask a single question
+        /// (<c>AmmoUse</c>) and the answer is the vanilla one for a vanilla weapon.
+        /// </summary>
+        private static int StockAmmoUse(int weapon, WeaponInfo info)
+        {
+            if (info.Ammo == AmmoType.NoAmmo)
+            {
+                return 0;
+            }
+
+            if ((WeaponType)weapon == WeaponType.SuperShotgun)
+            {
+                return 2;
+            }
+
+            if ((WeaponType)weapon == WeaponType.Bfg)
+            {
+                return DoomInfo.DeHackEdConst.BfgCellsPerShot;
+            }
+
+            return 1;
         }
 
         public static WeaponDef Get(int index)
